@@ -1,0 +1,127 @@
+package com.personal.notes.data.prefs
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.personal.notes.data.model.CompletedTodoStyle
+import com.personal.notes.data.model.DefaultHeadingStyle
+import com.personal.notes.data.model.FontFamilyChoice
+import com.personal.notes.data.model.NoteListLayout
+import com.personal.notes.data.model.SortDirection
+import com.personal.notes.data.model.SortField
+import com.personal.notes.data.model.ThemeMode
+import com.personal.notes.data.model.UserPreferences
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "folio_preferences")
+
+class PreferencesRepository(private val context: Context) {
+
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_HEX = stringPreferencesKey("accent_hex")
+        val FONT_FAMILY = stringPreferencesKey("font_family")
+        val FONT_SIZE_SP = intPreferencesKey("font_size_sp")
+        val LINE_SPACING = floatPreferencesKey("line_spacing")
+        val PARAGRAPH_SPACING = floatPreferencesKey("paragraph_spacing")
+        val DEFAULT_HEADING = stringPreferencesKey("default_heading")
+        val COMPLETED_TODO_STYLE = stringPreferencesKey("completed_todo_style")
+        val TYPEWRITER_MODE = booleanPreferencesKey("typewriter_mode")
+        val NOTE_LIST_LAYOUT = stringPreferencesKey("note_list_layout")
+        val SORT_FIELD = stringPreferencesKey("sort_field")
+        val SORT_DIRECTION = stringPreferencesKey("sort_direction")
+        val SIGNED_IN_EMAIL = stringPreferencesKey("signed_in_email")
+        val LAST_SYNCED_AT = longPreferencesKey("last_synced_at")
+    }
+
+    val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+        UserPreferences(
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                ?: ThemeMode.SYSTEM,
+            accentHex = prefs[Keys.ACCENT_HEX] ?: "#3654D1",
+            fontFamily = prefs[Keys.FONT_FAMILY]?.let { runCatching { FontFamilyChoice.valueOf(it) }.getOrNull() }
+                ?: FontFamilyChoice.SANS,
+            fontSizeSp = prefs[Keys.FONT_SIZE_SP] ?: 16,
+            lineSpacing = prefs[Keys.LINE_SPACING] ?: 1.4f,
+            paragraphSpacing = prefs[Keys.PARAGRAPH_SPACING] ?: 1.0f,
+            defaultHeadingStyle = prefs[Keys.DEFAULT_HEADING]?.let {
+                runCatching { DefaultHeadingStyle.valueOf(it) }.getOrNull()
+            } ?: DefaultHeadingStyle.H1,
+            completedTodoStyle = prefs[Keys.COMPLETED_TODO_STYLE]?.let {
+                runCatching { CompletedTodoStyle.valueOf(it) }.getOrNull()
+            } ?: CompletedTodoStyle.STRIKETHROUGH,
+            typewriterMode = prefs[Keys.TYPEWRITER_MODE] ?: false,
+            noteListLayout = prefs[Keys.NOTE_LIST_LAYOUT]?.let {
+                runCatching { NoteListLayout.valueOf(it) }.getOrNull()
+            } ?: NoteListLayout.LIST,
+            sortField = prefs[Keys.SORT_FIELD]?.let {
+                runCatching { SortField.valueOf(it) }.getOrNull()
+            } ?: SortField.UPDATED_AT,
+            sortDirection = prefs[Keys.SORT_DIRECTION]?.let {
+                runCatching { SortDirection.valueOf(it) }.getOrNull()
+            } ?: SortDirection.DESC,
+            signedInEmail = prefs[Keys.SIGNED_IN_EMAIL],
+            lastSyncedAt = prefs[Keys.LAST_SYNCED_AT],
+        )
+    }
+
+    suspend fun updateThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun updateAccentHex(hex: String) {
+        context.dataStore.edit { it[Keys.ACCENT_HEX] = hex }
+    }
+
+    suspend fun updateFontFamily(family: FontFamilyChoice) {
+        context.dataStore.edit { it[Keys.FONT_FAMILY] = family.name }
+    }
+
+    suspend fun updateFontSize(sizeSp: Int) {
+        context.dataStore.edit { it[Keys.FONT_SIZE_SP] = sizeSp.coerceIn(12, 28) }
+    }
+
+    suspend fun updateLineSpacing(spacing: Float) {
+        context.dataStore.edit { it[Keys.LINE_SPACING] = spacing.coerceIn(1.0f, 2.5f) }
+    }
+
+    suspend fun updateDefaultHeading(style: DefaultHeadingStyle) {
+        context.dataStore.edit { it[Keys.DEFAULT_HEADING] = style.name }
+    }
+
+    suspend fun updateCompletedTodoStyle(style: CompletedTodoStyle) {
+        context.dataStore.edit { it[Keys.COMPLETED_TODO_STYLE] = style.name }
+    }
+
+    suspend fun updateTypewriterMode(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.TYPEWRITER_MODE] = enabled }
+    }
+
+    suspend fun updateListLayout(layout: NoteListLayout) {
+        context.dataStore.edit { it[Keys.NOTE_LIST_LAYOUT] = layout.name }
+    }
+
+    suspend fun updateSort(field: SortField, direction: SortDirection) {
+        context.dataStore.edit {
+            it[Keys.SORT_FIELD] = field.name
+            it[Keys.SORT_DIRECTION] = direction.name
+        }
+    }
+
+    suspend fun setSignedInEmail(email: String?) {
+        context.dataStore.edit {
+            if (email == null) it.remove(Keys.SIGNED_IN_EMAIL)
+            else it[Keys.SIGNED_IN_EMAIL] = email
+        }
+    }
+
+    suspend fun setLastSyncedAt(timestamp: Long) {
+        context.dataStore.edit { it[Keys.LAST_SYNCED_AT] = timestamp }
+    }
+}

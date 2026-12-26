@@ -1,0 +1,74 @@
+/* Design tokens for UpNote Clone — generated from replica/design/tokens.json */
+
+:root {
+  --color-bg: #ffffff;
+  --color-surface: #f6f7f9;
+  --color-surface-elevated: #eceff4;
+  --color-border: #e2e6ec;
+  --color-border-input: #76808f;
+  --color-text: #15181e;
+  --color-text-muted: #596270;
+  --color-accent: #3654d1;
+  --color-on-accent: #ffffff;
+  --color-danger: #c62828;
+  --color-on-danger: #ffffff;
+  --color-success: #1b7a46;
+  --color-warning: #9a5b00;
+
+  --color-highlight-yellow: #fff3b0;
+  --color-highlight-green: #d8f5e3;
+  --color-highlight-blue: #dcebff;
+  --color-highlight-pink: #fce0ec;
+
+  --font-sans: Inter, Roboto, system-ui, sans-serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-display: 28px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-sheet: 24px;
+  --radius-pill: 999px;
+
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 300ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-theme="dark"] {
+  --color-bg: #121418;
+  --color-surface: #1b1e24;
+  --color-surface-elevated: #252932;
+  --color-border: #2e3440;
+  --color-border-input: #8b95a5;
+  --color-text: #f1f3f6;
+  --color-text-muted: #a3adbc;
+  --color-accent: #7c98ff;
+  --color-on-accent: #0e1633;
+  --color-danger: #ff7b7b;
+  --color-on-danger: #2d0808;
+  --color-success: #5cd690;
+  --color-warning: #f5b841;
+
+  --color-highlight-yellow: #4d4114;
+  --color-highlight-green: #17422a;
+  --color-highlight-blue: #183354;
+  --color-highlight-pink: #4d1e34;
+}
