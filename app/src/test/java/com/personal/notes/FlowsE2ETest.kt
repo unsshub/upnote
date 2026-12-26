@@ -266,5 +266,17 @@ class FlowsE2ETest {
         val remaining = repo.observeNotebooks().first()
         assertEquals(2, remaining.size)
         assertNull(remaining.first { it.id == grand.id }.parentId)
+
+        // Notebook cover image path persistence
+        val withCover = repo.createOrUpdateNotebook(
+            id = root.id,
+            name = "Root",
+            parentId = null,
+            coverColor = "#3654D1",
+            coverImagePath = "/data/user/0/com.personal.notes/files/covers/cover_1.jpg",
+        ).getOrThrow()
+        assertEquals("/data/user/0/com.personal.notes/files/covers/cover_1.jpg", withCover.coverImagePath)
+        val reloadedRoot = repo.observeNotebooks().first().first { it.id == root.id }
+        assertEquals("/data/user/0/com.personal.notes/files/covers/cover_1.jpg", reloadedRoot.coverImagePath)
     }
 }

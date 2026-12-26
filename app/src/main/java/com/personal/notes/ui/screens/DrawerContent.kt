@@ -53,11 +53,11 @@ import androidx.compose.ui.unit.dp
 import com.personal.notes.data.model.NoteFilterScope
 import com.personal.notes.data.model.NotebookEntity
 import com.personal.notes.data.model.TagEntity
+import com.personal.notes.ui.components.NotebookCoverThumbnail
 import com.personal.notes.ui.components.SyncStatusBadge
 import com.personal.notes.ui.state.NotesAppViewModel
 import com.personal.notes.ui.theme.LocalNoteColors
 import com.personal.notes.ui.theme.NoteSpacing
-import com.personal.notes.ui.theme.parseHexColorOrDefault
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -65,6 +65,7 @@ fun DrawerContent(
     appViewModel: NotesAppViewModel,
     onSelectScope: (NoteFilterScope) -> Unit,
     onOpenNote: (String) -> Unit,
+    onOpenNotebooksGrid: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenSettings: () -> Unit,
     onAddNotebook: () -> Unit,
@@ -175,14 +176,16 @@ fun DrawerContent(
             item {
                 Spacer(Modifier.height(NoteSpacing.md))
                 DrawerSectionHeader(
-                    title = "NOTEBOOKS",
+                    title = "Notebooks",
+                    accentTitle = true,
+                    onHeaderClick = onOpenNotebooksGrid,
                     trailingAction = {
                         IconButton(onClick = onAddNotebook, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = "New notebook",
                                 tint = cs.primary,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                     },
@@ -201,7 +204,6 @@ fun DrawerContent(
                 items(notebookTree, key = { "nb_${it.notebook.id}" }) { node ->
                     val isSelected = (activeScope as? NoteFilterScope.Notebook)?.notebookId == node.notebook.id
                     val isCollapsed = node.notebook.id in collapsedIds
-                    val coverTint = parseHexColorOrDefault(node.notebook.coverColor, cs.primary)
 
                     Row(
                         modifier = Modifier
@@ -218,8 +220,8 @@ fun DrawerContent(
                             .padding(
                                 start = (12 + node.depth * 16).dp,
                                 end = NoteSpacing.md,
-                                top = 10.dp,
-                                bottom = 10.dp,
+                                top = 8.dp,
+                                bottom = 8.dp,
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -233,23 +235,18 @@ fun DrawerContent(
                                     .clickable { appViewModel.toggleNotebookCollapsed(node.notebook.id) },
                             )
                             Spacer(Modifier.width(4.dp))
-                        } else {
+                        } else if (node.depth > 0) {
                             Spacer(Modifier.width(24.dp))
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(coverTint),
-                        )
-                        Spacer(Modifier.width(NoteSpacing.sm))
-                        Icon(
-                            imageVector = Icons.Rounded.Book,
+                        NotebookCoverThumbnail(
+                            coverColorHex = node.notebook.coverColor,
+                            coverImagePath = node.notebook.coverImagePath,
                             contentDescription = null,
-                            tint = if (isSelected) cs.primary else ext.textMuted,
-                            modifier = Modifier.size(18.dp),
+                            shape = MaterialTheme.shapes.small,
+                            iconSize = 15.dp,
+                            modifier = Modifier.size(28.dp),
                         )
-                        Spacer(Modifier.width(NoteSpacing.sm))
+                        Spacer(Modifier.width(NoteSpacing.md))
                         Text(
                             text = node.notebook.name,
                             style = MaterialTheme.typography.bodyMedium.copy(
@@ -327,6 +324,7 @@ fun DrawerContent(
 @Composable
 private fun DrawerSectionHeader(
     title: String,
+    accentTitle: Boolean = false,
     onHeaderClick: (() -> Unit)? = null,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
@@ -339,8 +337,12 @@ private fun DrawerSectionHeader(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = LocalNoteColors.current.textMuted,
+            style = if (accentTitle) {
+                MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+            } else {
+                MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+            },
+            color = if (accentTitle) MaterialTheme.colorScheme.primary else LocalNoteColors.current.textMuted,
             modifier = Modifier.weight(1f),
         )
         trailingAction?.invoke()

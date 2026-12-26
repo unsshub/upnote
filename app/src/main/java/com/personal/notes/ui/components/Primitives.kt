@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.FormatStrikethrough
 import androidx.compose.material.icons.rounded.FormatUnderlined
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.HorizontalRule
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Star
@@ -313,6 +314,7 @@ fun EditorFormattingToolbar(
     onAction: (FormatAction) -> Unit,
     showHighlightPicker: Boolean = false,
     onSelectHighlight: (HighlightSwatch) -> Unit = {},
+    onDismissKeyboard: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalNoteColors.current
@@ -360,18 +362,34 @@ fun EditorFormattingToolbar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = NoteSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FormatAction.entries.forEach { action ->
-                    val isHighlightActive = action == FormatAction.HIGHLIGHT && showHighlightPicker
-                    IconButton(onClick = { onAction(action) }) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FormatAction.entries.forEach { action ->
+                        val isHighlightActive = action == FormatAction.HIGHLIGHT && showHighlightPicker
+                        IconButton(onClick = { onAction(action) }) {
+                            Icon(
+                                imageVector = action.icon,
+                                contentDescription = action.label,
+                                tint = if (isHighlightActive) MaterialTheme.colorScheme.primary else ext.textMuted,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+                if (onDismissKeyboard != null) {
+                    IconButton(onClick = onDismissKeyboard) {
                         Icon(
-                            imageVector = action.icon,
-                            contentDescription = action.label,
-                            tint = if (isHighlightActive) MaterialTheme.colorScheme.primary else ext.textMuted,
-                            modifier = Modifier.size(22.dp),
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Hide keyboard",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                 }

@@ -44,6 +44,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -59,8 +60,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -93,8 +97,11 @@ fun NoteEditorScreen(
     onNavigateToNote: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var isEditing by remember { mutableStateOf(false) }
 
     val note by repository.observeNoteById(noteId).collectAsState(initial = null)
     val backlinks by repository.observeBacklinks(noteId).collectAsState(initial = emptyList())
@@ -235,13 +242,32 @@ fun NoteEditorScreen(
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
                     navigationIcon = {
-                        IconButton(onClick = {
-                            scope.launch {
-                                repository.saveNoteContent(noteId, title, bodyValue.text)
-                                onNavigateBack()
+                        if (isEditing) {
+                            TextButton(
+                                onClick = {
+                                    isEditing = false
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    scope.launch {
+                                        repository.saveNoteContent(noteId, title, bodyValue.text)
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = "Done",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = cs.primary,
+                                )
                             }
-                        }) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        } else {
+                            IconButton(onClick = {
+                                scope.launch {
+                                    repository.saveNoteContent(noteId, title, bodyValue.text)
+                                    onNavigateBack()
+                                }
+                            }) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            }
                         }
                     },
                     title = {},
@@ -290,7 +316,9 @@ fun NoteEditorScreen(
                     Surface(
                         color = cs.surface,
                         tonalElevation = 4.dp,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) isEditing = true },
                     ) {
                         Column {
                             HorizontalDivider(color = ext.border)
@@ -320,6 +348,14 @@ fun NoteEditorScreen(
                     onAction = ::handleFormatAction,
                     showHighlightPicker = showHighlightPicker,
                     onSelectHighlight = ::applyHighlightSwatch,
+                    onDismissKeyboard = {
+                        isEditing = false
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        scope.launch {
+                            repository.saveNoteContent(noteId, title, bodyValue.text)
+                        }
+                    },
                 )
             }
         },
@@ -412,7 +448,9 @@ fun NoteEditorScreen(
                         }
                         inner()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) isEditing = true },
                 )
 
                 Spacer(Modifier.height(NoteSpacing.md))
@@ -515,6 +553,7 @@ fun NoteEditorScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) isEditing = true }
                         .padding(bottom = if (prefs.typewriterMode) 280.dp else 120.dp),
                 )
             }

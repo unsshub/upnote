@@ -1,5 +1,7 @@
 package com.personal.notes.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,6 +24,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,11 +37,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.personal.notes.data.model.NotebookEntity
 import com.personal.notes.data.model.TagEntity
 import com.personal.notes.data.repository.NotesRepository
 import com.personal.notes.ui.components.AccentColorSwatchPicker
+import com.personal.notes.ui.components.NotebookCoverThumbnail
+import com.personal.notes.ui.components.copyCoverImageToAppStorage
 import com.personal.notes.ui.state.NotesAppViewModel
 import com.personal.notes.ui.theme.AccentPresets
 import com.personal.notes.ui.theme.LocalNoteColors
@@ -125,14 +132,28 @@ fun CreateOrEditNotebookDialog(
     existing: NotebookEntity?,
     allNotebooks: List<NotebookEntity>,
     onDismiss: () -> Unit,
-    onSave: (name: String, parentId: String?, coverColor: String, onError: (String) -> Unit) -> Unit,
+    onSave: (name: String, parentId: String?, coverColor: String, coverImagePath: String?, onError: (String) -> Unit) -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
     var parentId by remember(existing) { mutableStateOf(existing?.parentId) }
     var coverColor by remember(existing) { mutableStateOf(existing?.coverColor ?: AccentPresets.first().hex) }
+    var coverImagePath by remember(existing) { mutableStateOf(existing?.coverImagePath) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var parentDropdownExpanded by remember { mutableStateOf(false) }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val savedPath = copyCoverImageToAppStorage(context, uri)
+                if (savedPath != null) coverImagePath = savedPath
+            }
+        }
+    }
 
     val parentCandidates = allNotebooks.filter { it.id != existing?.id }
     val selectedParentName = parentCandidates.find { it.id == parentId }?.name ?: "None (Top level)"
@@ -142,6 +163,30 @@ fun CreateOrEditNotebookDialog(
         title = { Text(if (existing == null) "New Notebook" else "Edit Notebook") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(NoteSpacing.md)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(NoteSpacing.md),
+                ) {
+                    NotebookCoverThumbnail(
+                        coverColorHex = coverColor,
+                        coverImagePath = coverImagePath,
+                        contentDescription = "Notebook cover preview",
+                        shape = MaterialTheme.shapes.medium,
+                        iconSize = 28.dp,
+                        modifier = Modifier.size(64.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(NoteSpacing.xs)) {
+                        OutlinedButton(onClick = { imagePickerLauncher.launch("image/*") }) {
+                            Text(if (coverImagePath == null) "Choose cover photo" else "Change photo")
+                        }
+                        if (coverImagePath != null) {
+                            TextButton(onClick = { coverImagePath = null }) {
+                                Text("Remove photo")
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
@@ -201,7 +246,7 @@ fun CreateOrEditNotebookDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(name, parentId, coverColor) { errorMsg = it } }) {
+            Button(onClick = { onSave(name, parentId, coverColor, coverImagePath) { errorMsg = it } }) {
                 Text("Save")
             }
         },

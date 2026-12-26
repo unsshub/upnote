@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 
 object Routes {
     const val NOTES = "notes"
+    const val NOTEBOOKS = "notebooks"
     const val EDITOR = "note/{noteId}"
     const val SEARCH = "search"
     const val TRASH = "trash"
@@ -81,6 +82,10 @@ fun MainAppShell(
                         scope.launch { drawerState.close() }
                         navController.navigate(Routes.editor(noteId))
                     },
+                    onOpenNotebooksGrid = {
+                        scope.launch { drawerState.close() }
+                        navController.navigate(Routes.NOTEBOOKS)
+                    },
                     onOpenTrash = {
                         scope.launch { drawerState.close() }
                         navController.navigate(Routes.TRASH)
@@ -116,6 +121,27 @@ fun MainAppShell(
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onOpenSearch = { navController.navigate(Routes.SEARCH) },
                     onOpenNote = { noteId -> navController.navigate(Routes.editor(noteId)) },
+                )
+            }
+            composable(Routes.NOTEBOOKS) {
+                NotebooksGridScreen(
+                    appViewModel = appViewModel,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                    onAddNotebook = {
+                        editingNotebook = null
+                        showCreateNotebookDialog = true
+                    },
+                    onOpenNotebook = { nbScope ->
+                        appViewModel.selectScope(nbScope)
+                        navController.navigate(Routes.NOTES) {
+                            popUpTo(Routes.NOTES) { inclusive = true }
+                        }
+                    },
+                    onEditNotebook = { nb ->
+                        editingNotebook = nb
+                        showCreateNotebookDialog = true
+                    },
                 )
             }
             composable(
@@ -179,12 +205,13 @@ fun MainAppShell(
             existing = editingNotebook,
             allNotebooks = allNotebooks,
             onDismiss = { showCreateNotebookDialog = false },
-            onSave = { name, parentId, color, onError ->
+            onSave = { name, parentId, color, coverImagePath, onError ->
                 appViewModel.saveNotebook(
                     id = editingNotebook?.id,
                     name = name,
                     parentId = parentId,
                     coverColor = color,
+                    coverImagePath = coverImagePath,
                     onError = onError,
                     onDone = { showCreateNotebookDialog = false },
                 )

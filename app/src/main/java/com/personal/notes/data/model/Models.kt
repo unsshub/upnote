@@ -39,6 +39,7 @@ data class NotebookEntity(
     @ColumnInfo(name = "parent_id") val parentId: String? = null,
     val name: String,
     @ColumnInfo(name = "cover_color") val coverColor: String = "#3654D1",
+    @ColumnInfo(name = "cover_image_path") val coverImagePath: String? = null,
     val icon: String = "book",
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,

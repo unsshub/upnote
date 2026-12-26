@@ -208,6 +208,7 @@ class NotesRepository(
         name: String,
         parentId: String?,
         coverColor: String,
+        coverImagePath: String? = null,
     ): Result<NotebookEntity> {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Notebook name cannot be empty"))
@@ -222,6 +223,7 @@ class NotesRepository(
             name = trimmed,
             parentId = parentId,
             coverColor = coverColor,
+            coverImagePath = coverImagePath,
             syncStatus = SyncStatus.PENDING,
             updatedAt = now,
         )

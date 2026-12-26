@@ -12,6 +12,8 @@ import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteFtsEntity
 import com.personal.notes.data.model.NoteLinkCrossRef
@@ -249,7 +251,7 @@ interface NotesDao {
         NoteTagCrossRef::class,
         NoteLinkCrossRef::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -260,13 +262,22 @@ abstract class NotesDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: NotesDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notebooks ADD COLUMN cover_image_path TEXT")
+            }
+        }
+
         fun getInstance(context: Context): NotesDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     NotesDatabase::class.java,
                     "folio_notes.db",
-                ).fallbackToDestructiveMigration(true).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(true)
+                    .build()
+                    .also { INSTANCE = it }
             }
     }
 }

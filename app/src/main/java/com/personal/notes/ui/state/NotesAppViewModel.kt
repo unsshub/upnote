@@ -206,9 +206,17 @@ class NotesAppViewModel(
         }
     }
 
-    fun saveNotebook(id: String?, name: String, parentId: String?, coverColor: String, onError: (String) -> Unit, onDone: () -> Unit) {
+    fun saveNotebook(
+        id: String?,
+        name: String,
+        parentId: String?,
+        coverColor: String,
+        coverImagePath: String? = null,
+        onError: (String) -> Unit,
+        onDone: () -> Unit,
+    ) {
         viewModelScope.launch {
-            val result = repository.createOrUpdateNotebook(id, name, parentId, coverColor)
+            val result = repository.createOrUpdateNotebook(id, name, parentId, coverColor, coverImagePath)
             result.onSuccess {
                 onDone()
             }.onFailure { err ->
