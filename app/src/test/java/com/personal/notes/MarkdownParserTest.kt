@@ -79,4 +79,28 @@ class MarkdownParserTest {
         val collapsed = MarkdownParser.buildNotebookTree(listOf(root, child), counts, collapsedIds = setOf("a"))
         assertEquals(1, collapsed.size)
     }
+
+    @Test
+    fun extractsAndTogglesChecklistItems() {
+        val md = """
+            ## Tasks
+            - [ ] Buy milk
+            - [x] Walk dog
+        """.trimIndent()
+
+        val items = MarkdownParser.extractChecklistItems(md)
+        assertEquals(2, items.size)
+        assertFalse(items[0].checked)
+        assertEquals("Buy milk", items[0].text)
+        assertTrue(items[1].checked)
+
+        val toggled = MarkdownParser.toggleChecklistLine(md, items[0].lineIndex)
+        assertTrue(MarkdownParser.extractChecklistItems(toggled)[0].checked)
+
+        val (inserted, _) = MarkdownParser.toggleOrInsertChecklistAtCursor("Plain line", 5)
+        assertEquals("- [ ] Plain line", inserted)
+
+        val (checked, _) = MarkdownParser.toggleOrInsertChecklistAtCursor("- [ ] Plain line", 8)
+        assertEquals("- [x] Plain line", checked)
+    }
 }

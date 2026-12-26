@@ -1,9 +1,9 @@
 feature,area,priority,original,clone,notes
 Create edit and auto-save notes locally offline,editor,must,yes,yes,Room DB local-first persistence with 350ms debounced + on-exit auto-save
 Rich-text formatting toolbar (bold italic underline strike headings),editor,must,yes,yes,Keyboard-attached horizontal EditorFormattingToolbar in NoteEditorScreen
-Markdown shortcuts rendered live (headings lists quotes code),editor,must,yes,partial,Markdown syntax inserted and parsed for TOC/tags/checklists; live inline WYSIWYG span styling to be layered on VisualTransformation
-Interactive checklists / to-do items,editor,must,yes,partial,Toolbar inserts - [ ] items and updates has_todos filter; tap-to-toggle inline checkbox widget next
-Text color and background highlight,editor,must,yes,partial,Highlight syntax ==text== inserted from toolbar; color palette swatch picker in editor next
+Markdown shortcuts rendered live (headings lists quotes code),editor,must,yes,yes,Live MarkdownVisualTransformation (OffsetMapping.Identity) styles headings bold italic strike underline code #tags [[links]] and completed tasks without IME glitches
+Interactive checklists / to-do items,editor,must,yes,yes,Toolbar smartly inserts/toggles - [ ] <-> - [x] plus interactive 1-tap Tasks checklist strip in NoteEditorScreen
+Text color and background highlight,editor,must,yes,yes,4 WCAG AA highlight swatches (Yellow Green Blue Pink) in expandable toolbar sub-row rendered live via MarkdownVisualTransformation
 Code blocks and inline code,editor,must,yes,yes,Code block insertion from toolbar and fenced-code exclusion in tag/link parser
 Undo and redo in editor,editor,must,yes,yes,50-step edit history stack in NoteEditorScreen top bar
 Create edit and delete notebooks,notebooks,must,yes,yes,CreateOrEditNotebookDialog (S10) with validation and delete
@@ -27,7 +27,7 @@ Bi-directional note linking via [[ and Backlinks list,editor,should,yes,yes,[[ a
 Note Info panel (word count timestamps and auto Heading TOC),editor,should,yes,yes,Note Info bottom sheet (S06) with clickable heading jump
 Search within a single note with prev/next match nav,search,should,yes,yes,In-note search overlay bar (S07) with match counter and prev/next navigation
 Multi-select note actions (pin move tag trash merge),organization,should,yes,partial,Pin merge and trash batch actions live in S03 contextual bar; batch move/tag next
-Copy as Markdown and Paste from Markdown,editor,should,yes,partial,Copy as Markdown live in S05; Paste from Markdown next
+Copy as Markdown and Paste from Markdown,editor,should,yes,yes,Both Copy as Markdown and Paste from Markdown live in S05 actions sheet
 Notebook cover color and icon customization,notebooks,should,yes,yes,Accent swatch cover colors in S10 rendered in S02 tree
 Completed to-do item styling (strikethrough/dimmed/normal),appearance,should,yes,yes,Preference stored in S16 DataStore
 Local JSON/Markdown backup export and import,sync,should,yes,partial,Markdown bundle export to clipboard live in S14; SAF file export/import next

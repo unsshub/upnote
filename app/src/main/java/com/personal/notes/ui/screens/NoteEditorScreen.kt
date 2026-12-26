@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,14 +64,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.notes.data.model.CompletedTodoStyle
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.parser.MarkdownParser
 import com.personal.notes.data.repository.NotesRepository
 import com.personal.notes.ui.components.EditorFormattingToolbar
 import com.personal.notes.ui.components.FormatAction
+import com.personal.notes.ui.components.HighlightSwatch
+import com.personal.notes.ui.components.MarkdownVisualTransformation
 import com.personal.notes.ui.components.formatShortTimestamp
 import com.personal.notes.ui.state.NotesAppViewModel
 import com.personal.notes.ui.theme.LocalNoteColors
@@ -106,6 +111,7 @@ fun NoteEditorScreen(
     var showActionsSheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showNotebookPicker by remember { mutableStateOf(false) }
+    var showHighlightPicker by remember { mutableStateOf(false) }
 
     // S07: In-note search state
     var showInNoteSearch by remember { mutableStateOf(false) }
@@ -178,6 +184,11 @@ fun NoteEditorScreen(
     }
 
     fun handleFormatAction(action: FormatAction) {
+        if (action == FormatAction.HIGHLIGHT) {
+            showHighlightPicker = !showHighlightPicker
+            return
+        }
+        showHighlightPicker = false
         val text = bodyValue.text
         val start = bodyValue.selection.min
         val end = bodyValue.selection.max
@@ -187,8 +198,8 @@ fun NoteEditorScreen(
             FormatAction.ITALIC -> MarkdownParser.wrapSelection(text, start, end, "*", "*", "italic")
             FormatAction.UNDERLINE -> MarkdownParser.wrapSelection(text, start, end, "<u>", "</u>", "text")
             FormatAction.STRIKE -> MarkdownParser.wrapSelection(text, start, end, "~~", "~~", "text")
-            FormatAction.HIGHLIGHT -> MarkdownParser.wrapSelection(text, start, end, "==", "==", "highlight")
-            FormatAction.CHECKLIST -> MarkdownParser.prefixCurrentLine(text, start, "- [ ] ")
+            FormatAction.HIGHLIGHT -> text to start
+            FormatAction.CHECKLIST -> MarkdownParser.toggleOrInsertChecklistAtCursor(text, start)
             FormatAction.BULLET -> MarkdownParser.prefixCurrentLine(text, start, "- ")
             FormatAction.NUMBERED -> MarkdownParser.prefixCurrentLine(text, start, "1. ")
             FormatAction.QUOTE -> MarkdownParser.prefixCurrentLine(text, start, "> ")
@@ -199,6 +210,16 @@ fun NoteEditorScreen(
                 inserted to (start + 5)
             }
         }
+        applyBodyChange(updated, cursor)
+    }
+
+    fun applyHighlightSwatch(swatch: HighlightSwatch) {
+        val text = bodyValue.text
+        val start = bodyValue.selection.min
+        val end = bodyValue.selection.max
+        val prefix = if (swatch == HighlightSwatch.YELLOW) "==" else "==${swatch.key}:"
+        val (updated, cursor) = MarkdownParser.wrapSelection(text, start, end, prefix, "==", "highlight")
+        showHighlightPicker = false
         applyBodyChange(updated, cursor)
     }
 
@@ -295,7 +316,11 @@ fun NoteEditorScreen(
                         }
                     }
                 }
-                EditorFormattingToolbar(onAction = ::handleFormatAction)
+                EditorFormattingToolbar(
+                    onAction = ::handleFormatAction,
+                    showHighlightPicker = showHighlightPicker,
+                    onSelectHighlight = ::applyHighlightSwatch,
+                )
             }
         },
     ) { padding ->
@@ -392,9 +417,72 @@ fun NoteEditorScreen(
 
                 Spacer(Modifier.height(NoteSpacing.md))
 
-                // Body Markdown / Rich-text canvas
+                // Interactive 1-tap checklist strip when note has to-do items
+                val checklistItems = remember(bodyValue.text) {
+                    MarkdownParser.extractChecklistItems(bodyValue.text)
+                }
+                if (checklistItems.isNotEmpty() && !isFocusMode) {
+                    val doneCount = checklistItems.count { it.checked }
+                    Surface(
+                        color = cs.surface,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = NoteSpacing.md),
+                    ) {
+                        Column(modifier = Modifier.padding(NoteSpacing.md)) {
+                            Text(
+                                text = "Tasks ($doneCount/${checklistItems.size})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = ext.textMuted,
+                            )
+                            checklistItems.forEach { item ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val toggled = MarkdownParser.toggleChecklistLine(bodyValue.text, item.lineIndex)
+                                            applyBodyChange(toggled, bodyValue.selection.start)
+                                        },
+                                ) {
+                                    Checkbox(
+                                        checked = item.checked,
+                                        onCheckedChange = {
+                                            val toggled = MarkdownParser.toggleChecklistLine(bodyValue.text, item.lineIndex)
+                                            applyBodyChange(toggled, bodyValue.selection.start)
+                                        },
+                                    )
+                                    val todoDecoration = if (item.checked && prefs.completedTodoStyle == CompletedTodoStyle.STRIKETHROUGH) {
+                                        TextDecoration.LineThrough
+                                    } else TextDecoration.None
+                                    val todoColor = if (item.checked && prefs.completedTodoStyle != CompletedTodoStyle.NORMAL) {
+                                        ext.textMuted
+                                    } else cs.onSurface
+                                    Text(
+                                        text = item.text.ifBlank { "(empty task)" },
+                                        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = todoDecoration),
+                                        color = todoColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Body Markdown / Rich-text canvas with live VisualTransformation styling
                 val bodyFontSize = prefs.fontSizeSp.sp
                 val bodyLineHeight = (prefs.fontSizeSp * prefs.lineSpacing).sp
+                val markdownVisualTransformation = remember(cs.primary, cs.surfaceVariant, ext, prefs.completedTodoStyle) {
+                    MarkdownVisualTransformation(
+                        primaryColor = cs.primary,
+                        codeBgColor = cs.surfaceVariant,
+                        ext = ext,
+                        completedTodoStyle = prefs.completedTodoStyle,
+                    )
+                }
                 BasicTextField(
                     value = bodyValue,
                     onValueChange = { updated ->
@@ -405,6 +493,7 @@ fun NoteEditorScreen(
                         }
                         bodyValue = updated
                     },
+                    visualTransformation = markdownVisualTransformation,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = cs.onBackground,
                         fontSize = bodyFontSize,
@@ -477,6 +566,18 @@ fun NoteEditorScreen(
                 cm.setPrimaryClip(ClipData.newPlainText("Markdown", fullMd))
                 showActionsSheet = false
                 scope.launch { snackbarHostState.showSnackbar("Copied as Markdown") }
+            },
+            onPasteMarkdown = {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                if (clip.isNotEmpty()) {
+                    val start = bodyValue.selection.min.coerceIn(0, bodyValue.text.length)
+                    val end = bodyValue.selection.max.coerceIn(start, bodyValue.text.length)
+                    val updated = bodyValue.text.replaceRange(start, end, clip)
+                    applyBodyChange(updated, start + clip.length)
+                    scope.launch { snackbarHostState.showSnackbar("Pasted Markdown") }
+                }
+                showActionsSheet = false
             },
             onDuplicate = {
                 appViewModel.duplicateNote(noteId)

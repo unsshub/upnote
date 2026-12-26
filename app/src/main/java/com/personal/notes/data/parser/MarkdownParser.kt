@@ -32,6 +32,56 @@ object MarkdownParser {
 
     fun hasChecklists(markdown: String): Boolean = CHECKLIST_REGEX.containsMatchIn(markdown)
 
+    data class ChecklistItem(
+        val lineIndex: Int,
+        val checked: Boolean,
+        val text: String,
+    )
+
+    fun extractChecklistItems(markdown: String): List<ChecklistItem> {
+        val lineRegex = Regex("^(\\s*)- \\[([ xX])]\\s*(.*)$")
+        return markdown.lines().mapIndexedNotNull { idx, line ->
+            val m = lineRegex.matchEntire(line) ?: return@mapIndexedNotNull null
+            ChecklistItem(
+                lineIndex = idx,
+                checked = m.groupValues[2].equals("x", ignoreCase = true),
+                text = m.groupValues[3].trim(),
+            )
+        }
+    }
+
+    fun toggleChecklistLine(markdown: String, lineIndex: Int): String {
+        val lines = markdown.lines().toMutableList()
+        if (lineIndex !in lines.indices) return markdown
+        val line = lines[lineIndex]
+        lines[lineIndex] = when {
+            line.contains("- [ ]") -> line.replaceFirst("- [ ]", "- [x]")
+            line.contains("- [x]") -> line.replaceFirst("- [x]", "- [ ]")
+            line.contains("- [X]") -> line.replaceFirst("- [X]", "- [ ]")
+            else -> line
+        }
+        return lines.joinToString("\n")
+    }
+
+    fun toggleOrInsertChecklistAtCursor(text: String, cursor: Int): Pair<String, Int> {
+        val safeCursor = cursor.coerceIn(0, text.length)
+        val lineStart = text.lastIndexOf('\n', (safeCursor - 1).coerceAtLeast(0))
+            .let { if (it == -1) 0 else it + 1 }
+        val lineEnd = text.indexOf('\n', safeCursor).let { if (it == -1) text.length else it }
+        val currentLine = text.substring(lineStart, lineEnd)
+        return when {
+            currentLine.trimStart().startsWith("- [ ]") -> {
+                val replaced = currentLine.replaceFirst("- [ ]", "- [x]")
+                text.replaceRange(lineStart, lineEnd, replaced) to safeCursor
+            }
+            currentLine.trimStart().startsWith("- [x]", ignoreCase = true) -> {
+                val replaced = currentLine.replaceFirst(Regex("- \\[[xX]]"), "- [ ]")
+                text.replaceRange(lineStart, lineEnd, replaced) to safeCursor
+            }
+            else -> prefixCurrentLine(text, safeCursor, "- [ ] ")
+        }
+    }
+
     fun extractHeadings(markdown: String): List<HeadingTocItem> {
         val items = mutableListOf<HeadingTocItem>()
         var offset = 0

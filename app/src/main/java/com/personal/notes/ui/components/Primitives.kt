@@ -301,9 +301,18 @@ enum class FormatAction(val label: String, val icon: ImageVector) {
     DIVIDER("Divider", Icons.Rounded.HorizontalRule),
 }
 
+enum class HighlightSwatch(val key: String, val label: String) {
+    YELLOW("yellow", "Yellow"),
+    GREEN("green", "Green"),
+    BLUE("blue", "Blue"),
+    PINK("pink", "Pink"),
+}
+
 @Composable
 fun EditorFormattingToolbar(
     onAction: (FormatAction) -> Unit,
+    showHighlightPicker: Boolean = false,
+    onSelectHighlight: (HighlightSwatch) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalNoteColors.current
@@ -313,6 +322,39 @@ fun EditorFormattingToolbar(
         tonalElevation = 2.dp,
     ) {
         Column {
+            if (showHighlightPicker) {
+                HorizontalDivider(color = ext.border, thickness = 1.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NoteSpacing.lg, vertical = NoteSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(NoteSpacing.md),
+                ) {
+                    Text(
+                        text = "Highlight:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                    )
+                    HighlightSwatch.entries.forEach { swatch ->
+                        val color = when (swatch) {
+                            HighlightSwatch.YELLOW -> ext.highlightYellow
+                            HighlightSwatch.GREEN -> ext.highlightGreen
+                            HighlightSwatch.BLUE -> ext.highlightBlue
+                            HighlightSwatch.PINK -> ext.highlightPink
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .border(1.dp, ext.borderInput, CircleShape)
+                                .clickable(role = Role.Button) { onSelectHighlight(swatch) }
+                                .semantics { contentDescription = "Highlight ${swatch.label}" },
+                        )
+                    }
+                }
+            }
             HorizontalDivider(color = ext.border, thickness = 1.dp)
             Row(
                 modifier = Modifier
@@ -323,11 +365,12 @@ fun EditorFormattingToolbar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FormatAction.entries.forEach { action ->
+                    val isHighlightActive = action == FormatAction.HIGHLIGHT && showHighlightPicker
                     IconButton(onClick = { onAction(action) }) {
                         Icon(
                             imageVector = action.icon,
                             contentDescription = action.label,
-                            tint = ext.textMuted,
+                            tint = if (isHighlightActive) MaterialTheme.colorScheme.primary else ext.textMuted,
                             modifier = Modifier.size(22.dp),
                         )
                     }

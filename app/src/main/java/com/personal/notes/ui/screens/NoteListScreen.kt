@@ -336,6 +336,7 @@ fun NoteActionsSheet(
     onMoveToTrash: () -> Unit,
     onSearchInNote: (() -> Unit)? = null,
     onCopyMarkdown: (() -> Unit)? = null,
+    onPasteMarkdown: (() -> Unit)? = null,
     onToggleFocusMode: (() -> Unit)? = null,
     onSelectMultiple: (() -> Unit)? = null,
 ) {
@@ -356,6 +357,7 @@ fun NoteActionsSheet(
             if (onSearchInNote != null) SheetActionRow("Search in this note", onSearchInNote)
             if (onToggleFocusMode != null) SheetActionRow("Toggle Focus Mode", onToggleFocusMode)
             if (onCopyMarkdown != null) SheetActionRow("Copy as Markdown", onCopyMarkdown)
+            if (onPasteMarkdown != null) SheetActionRow("Paste from Markdown", onPasteMarkdown)
             SheetActionRow("Duplicate note", onDuplicate)
             if (onSelectMultiple != null) SheetActionRow("Select multiple notes", onSelectMultiple)
             HorizontalDivider(color = LocalNoteColors.current.border)
