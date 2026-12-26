@@ -11,6 +11,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.Upsert
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteFtsEntity
 import com.personal.notes.data.model.NoteLinkCrossRef
@@ -90,10 +91,10 @@ interface NotesDao {
     @Query("SELECT COUNT(*) FROM notes WHERE is_deleted = 0")
     suspend fun countAllNotes(): Int
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertNote(note: NoteEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertNotes(notes: List<NoteEntity>)
 
     @Query("DELETE FROM notes WHERE id = :id")
@@ -131,7 +132,7 @@ interface NotesDao {
     @Query("SELECT * FROM notebooks WHERE is_deleted = 0")
     suspend fun getNotebooksOnce(): List<NotebookEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertNotebook(notebook: NotebookEntity)
 
     @Query("UPDATE notebooks SET parent_id = NULL WHERE parent_id = :notebookId")
@@ -177,7 +178,7 @@ interface NotesDao {
     @Query("SELECT * FROM tags WHERE id = :id LIMIT 1")
     suspend fun getTagById(id: String): TagEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertTag(tag: TagEntity)
 
     @Query("UPDATE tags SET is_deleted = 1, updated_at = :now, sync_status = 'PENDING' WHERE id = :tagId")

@@ -1,6 +1,7 @@
 package com.personal.notes
 
 import android.app.Application
+import androidx.work.Configuration
 import com.personal.notes.data.db.NotesDatabase
 import com.personal.notes.data.prefs.PreferencesRepository
 import com.personal.notes.data.repository.NotesRepository
@@ -10,11 +11,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-class NotesApplication : Application() {
+class NotesApplication : Application(), Configuration.Provider {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     lateinit var repository: NotesRepository
         private set
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()
@@ -24,6 +28,6 @@ class NotesApplication : Application() {
         appScope.launch {
             repository.seedInitialDataIfEmpty()
         }
-        SyncWorker.schedulePeriodic(this)
+        runCatching { SyncWorker.schedulePeriodic(this) }
     }
 }

@@ -240,12 +240,12 @@ class NotesRepository(
             return Result.failure(IllegalArgumentException("Tag must start with a letter or number"))
         }
         val tag = dao.getTagById(tagId) ?: return Result.failure(IllegalArgumentException("Tag not found"))
-        val notes = dao.getNotesWithTagOnce(tagId)
-        val oldPattern = Regex("(?<=^|[\\s(])#${Regex.escape(tag.name)}(?![A-Za-z0-9_-])", RegexOption.IGNORE_CASE)
-        notes.forEach { note ->
-            val replaced = oldPattern.replace(note.contentMarkdown, "#$clean")
-            saveNoteContent(note.id, note.title, replaced)
+        val conflict = dao.getTagByLowerName(clean.lowercase())
+        if (conflict != null && conflict.id != tagId && !conflict.isDeleted) {
+            return Result.failure(IllegalArgumentException("A tag named #$clean already exists"))
         }
+        val notes = dao.getNotesWithTagOnce(tagId)
+        val oldName = tag.name
         dao.upsertTag(
             tag.copy(
                 name = clean,
@@ -254,6 +254,11 @@ class NotesRepository(
                 updatedAt = System.currentTimeMillis(),
             )
         )
+        val oldPattern = Regex("(?<=^|[\\s(])#${Regex.escape(oldName)}(?![A-Za-z0-9_-])", RegexOption.IGNORE_CASE)
+        notes.forEach { note ->
+            val replaced = oldPattern.replace(note.contentMarkdown, "#$clean")
+            saveNoteContent(note.id, note.title, replaced)
+        }
         return Result.success(Unit)
     }
 
