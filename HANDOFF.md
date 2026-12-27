@@ -10,10 +10,15 @@ Folio Notes (`com.personal.notes`) is an offline-first, clean-room Android-nativ
 - **Language / UI:** Kotlin 2.1.10, Jetpack Compose (BOM `2025.02.00`), Material 3, Navigation Compose `2.8.8`.
 - **Storage / Jobs:** Room `2.7.0` (SQLite + `@Fts4`, DB `folio_notes.db`, schema v3 with `MIGRATION_1_2`, `MIGRATION_2_3`, no destructive fallback), Jetpack DataStore Preferences `1.1.3`, WorkManager `2.10.0`, AlarmManager exact reminder scheduling.
 - **Shared Sync Module:** `:shared` pure Kotlin library (`SyncEngine`, `SupabaseHttpSyncBackend`, `InMemorySyncServer`) using `SUPABASE_URL` + `SUPABASE_ANON_KEY` only (no `service_role`).
-- **Cloud Schema:** Supabase Postgres + RLS + monotonic cursor (`sync_change_log`) + idempotent push RPCs (`sync_applied_mutations`) + `reminders` + `attachments` in `replica/schema.sql`.
+- **Linux Desktop App (`:desktop`):** Compose Multiplatform Desktop (`org.jetbrains.compose` `1.7.3`) + `sqlite-jdbc` (`3.47.1.0`) with FTS5 (`~/.local/share/folio-notes/folio_notes.db`), XDG session config (`~/.config/folio-notes/session.json`, `0600`), 3-pane Material 3 UI, reusing `:shared` `SyncEngine`.
+- **Cloud Schema:** Supabase Postgres + RLS + explicit `authenticated` role grants + monotonic cursor (`sync_change_log`) + idempotent push RPCs (`sync_applied_mutations`) + `reminders` + `attachments` in `replica/schema.sql`.
 - **JDK requirement:** System default Java 21 on this host is JRE-only (no `javac`). Always run Gradle with JDK 17:
   ```bash
-  JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest assembleDebug
+  JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :shared:test :desktop:test :app:testDebugUnitTest :app:assembleDebug
+  ```
+- **Run Desktop App:**
+  ```bash
+  JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :desktop:run
   ```
 - **Install on device/emulator:** `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 - **Build-output folders (never edit by hand):** `build/`, `app/build/`, `.gradle/`, `.kotlin/`.
@@ -63,8 +68,10 @@ Folio Notes (`com.personal.notes`) is an offline-first, clean-room Android-nativ
 - **Pin, Quick Access, Sort/Layout, Trash:** Working (`NoteListScreen`, `TrashScreen`, `NotesAppViewModel`, `NoteCardItem` with `Show more` / `Show less` full-content expansion).
 - **Themes, accent presets & editor typography:** Working (`Theme.kt`, `SettingsScreens.kt`, 34/34 WCAG AA pairs verified in `replica/design/tokens.json`).
 - **Multi-select batch actions:** Partial — batch pin, merge, and trash work (`NoteListScreen`); batch move/tag not yet added.
-- **Cloud auth & delta sync:** Working (`:shared` `SyncEngine` + `SupabaseHttpSyncBackend` wired into `NotesRepository`, stub-to-real-sync bootstrap, monotonic `sync_change_log` cursor, idempotent `client_mutation_id` pushes, conflict handling for notes/notebooks/tags/reminders, tombstone deletes). Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` in untracked `local.properties` to connect to a live Supabase project.
-- **Reminders (Android):** Working (`ReminderEntity`, `NoteEditorScreen` Reminders sheet, `ReminderAlarmScheduler` with `AlarmManager.setExactAndAllowWhileIdle`, `ReminderAlarmReceiver`, `ReminderBootReceiver`).
+- **Live Sync & Supabase Realtime:** Working on both Android (`AndroidSyncCoordinator`) and Desktop (`DesktopAppController`) via shared `SupabaseRealtimeListener` (`OkHttp` WebSocket subscribed to `public.sync_change_log` INSERT events). Triggers: 2.5s debounce after any local edit (notes, notebooks, covers, tags, reminders), app start, foreground/window focus, network return, Realtime push signal (500ms coalesce -> `SyncEngine`), and 60s foreground + 15-min Android WorkManager periodic fallbacks. Open editors refresh live on remote pull without overwriting unsaved local typing. Both apps display "Last synced" and any sync error.
+- **Linux Mint Desktop App (`:desktop`):** Working — 3-pane Compose Multiplatform Desktop UI (Sidebar with Android-matching 28dp notebook cover thumbnails, Notebooks Cover Grid matching Android's `0.82f` aspect ratio & scrim, Add/Change/Remove cover editor, Note List with FTS5 search & sort, Markdown Editor with 1-tap Tasks strip, formatting bar, Info/TOC/Backlinks panel, Reminders panel, Supabase Auth & periodic sync, Dark/Light theme, `Ctrl+N`/`Ctrl+S` shortcuts).
+- **Notebook Cover Image Binary Sync:** Working (`CoverThumbnailSpec.kt` shared constants/paths in `:shared`, `SupabaseHttpSyncBackend.uploadCover`/`downloadCover` against private `folio-media` bucket scoped to `{userId}/covers/`, `SyncEngine` auto-uploads existing phone covers & downloads/caches remote covers offline on PC and Android without ever deleting local cover files). Requires creating private bucket `folio-media` + Storage RLS policy in Supabase Dashboard for live cloud cover transfer.
+- **Reminders (Android & Desktop):** Working (`ReminderEntity` + `AlarmManager` on Android; `DesktopSqliteStore` + Reminders scope & per-note panel on Desktop; synced via Supabase `push_reminder`/`pull_changes`).
 - **Local backup export & restore:** Working — external SAF JSON backup export/restore outside `filesDir` (`BackupManager`, `SettingsHomeScreen`) + clipboard Markdown export + automatic pre-migration DB backup.
 - **Device/emulator visual QA:** Untested (`[Unverified]` on physical/emulated Android screen; no device attached to `adb`).
 
@@ -113,13 +120,17 @@ All stored in DataStore `folio_preferences` (`PreferencesRepository.kt`), read v
 - **Personal-use scope:** Excluded Play Billing/50-note paywall, Spaces, biometric lock, attachments, and desktop/iOS apps (documented in `replica/recon.md` and `replica/features.csv`).
 
 ## 10. REGRESSION CHECKLIST
-1. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest` -> Expect **15 / 15 tests passing, 0 failures** (`MarkdownParserTest` 6 + `FlowsE2ETest` 9).
-2. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleDebug` -> Expect `BUILD SUCCESSFUL` and updated `app/build/outputs/apk/debug/app-debug.apk`.
+1. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :shared:test :desktop:test :app:testDebugUnitTest` -> Expect **28 / 28 offline tests passing** (`SyncEngineTest` 6 + `DesktopSyncAndDbTest` 2 + `MarkdownParserTest` 6 + `FlowsE2ETest` 9 + `Milestone1SyncAndMigrationTest` 5; `liveSupabaseSyncEngineRoundTrip_whenEnabled` skipped unless `RUN_LIVE_SUPABASE_GATE=true`, giving **29 / 29** when enabled).
+2. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:assembleDebug` -> Expect `BUILD SUCCESSFUL` and updated `app/build/outputs/apk/debug/app-debug.apk`.
 3. `python3 /home/unss/.gemini/config/skills/replica-design/contrast.py replica/design/tokens.json` -> Expect `34 pairs, 0 failing AA`.
 4. `python3 /home/unss/.gemini/config/skills/replica-diff/parity.py replica/features.csv` -> Expect `>= 89.0 / 100` (20+ of 22 must-haves).
 5. `graphify update .` -> Expect clean incremental graph rebuild after code edits.
 
 ## 11. CHANGELOG
+- `2026-12-27`: **Fixed Packaged `.deb` Runtime Modules (`java.sql` crash)** — Added `modules("java.instrument", "java.sql", "jdk.unsupported", "jdk.crypto.ec")` under `nativeDistributions` in `desktop/build.gradle.kts` (from `:desktop:suggestRuntimeModules` + `jdk.crypto.ec` for HTTPS/TLS); rebuilt `folio-notes_1.0.0-1_amd64.deb`; verified packaged binary launches cleanly from `/tmp` with isolated XDG dirs, resolves Supabase config from `DesktopBuildConfig` without `local.properties`, signs in & syncs over HTTPS/TLS, and contains no `service_role` or test credentials.
+- `2026-12-27`: **Live Real-Time Sync Across Android & Desktop** — Added shared `SupabaseRealtimeListener` (`OkHttp` WebSocket on `public.sync_change_log`) in `:shared`; added `AndroidSyncCoordinator` (2.5s post-edit debounce on all mutations, app start, `MainActivity.onStart()` foreground resume, `ConnectivityManager` network return, Realtime 500ms pull signal, 60s foreground + 15-min WorkManager fallback, auto JWT refresh, mutex-coalesced `runSync`); added matching live triggers + `WindowFocusListener` + network watcher on Desktop; made both Android `NoteEditorScreen` and Desktop `EditorPane` refresh live after remote pulls while never overwriting active unsaved typing; surfaced "Last synced" and `lastSyncError` in Android drawer/settings and Desktop status bar. Verified 30/30 offline tests passing + debug APK built.
+- `2026-12-27`: **Desktop Notebook Thumbnails & Private Storage Cover Sync** — Shared visual constants & `{userId}/covers/` Storage path/hash helpers in `:shared` (`CoverThumbnailSpec.kt`); implemented binary cover upload/download in `SupabaseHttpSyncBackend` + `SyncEngine` + `RoomSyncStore` + `DesktopSqliteStore` (auto-uploads existing phone covers, caches locally on PC for offline viewing, supports add/change/remove on Desktop synced back to Android, never deletes existing cover files); matched Android's 28dp sidebar thumbnails, `0.82f` Notebooks Cover Grid, and `AutoStories` gradient fallback on Desktop (`DesktopNotebookThumbnail.kt`, `DesktopMainScreen.kt`). Verified 29/29 offline tests passing (including phone<->PC cover sync, offline edits, removal without file deletion, and User B Storage isolation).
+- `2026-12-27`: **Live Supabase Gate Passed + Milestone 2 complete** — Added Section 15 explicit `GRANT`s for `authenticated` (and `REVOKE` from `anon`) in `replica/schema.sql`; verified live Supabase auth, token refresh, all 5 RPCs, idempotent retry, optimistic conflict, and full User B cross-user RLS isolation; built `:desktop` Linux Mint Compose Multiplatform Desktop app (`DesktopSqliteStore` with FTS5 + `SyncStore`, `DesktopSessionStore`, `DesktopAppController`, 3-pane `DesktopMainScreen`, `Main.kt`, `DesktopSyncAndDbTest`); verified 29/29 tests passing including live Kotlin `SyncEngine` round-trip.
 - `2026-12-27`: **Milestone 1 complete** — Updated `replica/schema.sql` with monotonic cursor (`sync_change_log`), idempotent push RPCs, `reminders`, and `attachments`; added `:shared` `SyncEngine` + `SupabaseHttpSyncBackend`; upgraded Room to v3 (`MIGRATION_2_3`, removed destructive fallback, pre-migration backup + SAF external backup/restore, tombstone deletes); added Android Reminders UI + `AlarmManager` exact notifications; verified with `:shared:test` (6/6) and `:app:testDebugUnitTest` (20/20).
 - `2026-12-27`: Added `Show more` / `Show less` button to `NoteCardItem` (`Primitives.kt`) using `MarkdownParser.formatPlainPreview()` so note/task cards in the main list and grid can expand to show full content.
 - `2026-12-27`: Added `Show more` / `Show less` toggle to the Tasks card in `NoteEditorScreen.kt` so overflowing checklist items can expand to show full multi-line content.
@@ -137,6 +148,6 @@ All stored in DataStore `folio_preferences` (`PreferencesRepository.kt`), read v
 - `handoff` — Update this `HANDOFF.md` at the end of the next session.
 
 ## 13. NEXT SESSION FOCUS
-1. **Milestone 2 — Linux Mint Desktop App (`:desktop`):** Build Compose Multiplatform Desktop app reusing `:shared`, local SQLite DB, and 3-pane desktop UI (after user reviews Milestone 1 test results).
-2. **Milestone 3 — Native Linux Mint Notifications & Background Daemon:** Headless `--daemon` mode + `systemd --user` service + Cinnamon notifications + missed-reminder catch-up.
-3. **Milestone 4 — `.deb` Packaging for Linux Mint 22.1.**
+1. **Milestone 3 — Native Linux Mint Notifications & Background Daemon:** Headless `--daemon` mode + `systemd --user` service + Cinnamon `notify-send` / D-Bus notifications + missed-reminder catch-up + Supabase Realtime subscription for reminders.
+2. **Milestone 4 — `.deb` Packaging for Linux Mint 22.1** (`./gradlew :desktop:packageDeb` + desktop entry & icon).
+3. Optional: Create private Storage bucket `folio-media` + Storage RLS policy in Supabase Dashboard if notebook cover image sync is desired.

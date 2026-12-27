@@ -1,9 +1,12 @@
 .gradle/
 build/
 app/build/
+desktop/build/
+shared/build/
 local.properties
 *.iml
 .idea/
 .DS_Store
 *.apk
 *.aab
+*.deb
