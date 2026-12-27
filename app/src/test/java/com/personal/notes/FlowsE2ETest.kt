@@ -201,11 +201,18 @@ class FlowsE2ETest {
         assertEquals(0, repo.observeTrashedNotes().first().size)
         assertEquals(1, repo.observeNotes(NoteFilterScope.Notebook(nb.id, nb.name)).first().size)
 
-        // Empty trash only purges trashed notes
+        // Empty trash tombstones trashed notes so deletion syncs and stays recoverable
         repo.moveNoteToTrash(n2.id)
         repo.emptyTrash()
-        assertNull(repo.getNoteById(n2.id))
-        assertNotNull(repo.getNoteById(n1.id))
+        assertEquals(0, repo.observeTrashedNotes().first().size)
+        val tombstoned = repo.getNoteById(n2.id)
+        assertNotNull(tombstoned)
+        assertTrue(tombstoned!!.isDeleted)
+        assertNotNull(tombstoned.deletedAt)
+        assertEquals(SyncStatus.PENDING, tombstoned.syncStatus)
+        val kept = repo.getNoteById(n1.id)
+        assertNotNull(kept)
+        assertFalse(kept!!.isDeleted)
     }
 
     // --- F07: Theme & editor preferences ---

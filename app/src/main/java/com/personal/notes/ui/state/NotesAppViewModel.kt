@@ -273,16 +273,44 @@ class NotesAppViewModel(
             _isSyncing.value = true
             val res = repository.runSync()
             _isSyncing.value = false
-            _snackbarMessage.value = res.error ?: "Synced (${res.pushedCount} updated)"
+            _snackbarMessage.value = res.error ?: buildString {
+                append("Synced (${res.pushedCount} pushed, ${res.pulledCount} pulled")
+                if (res.conflictsCount > 0) append(", ${res.conflictsCount} conflict copies kept")
+                append(")")
+            }
         }
     }
 
-    fun signIn(email: String, onComplete: (String?) -> Unit) {
+    fun signIn(email: String, password: String = "", onComplete: (String?) -> Unit) {
         viewModelScope.launch {
             _isSyncing.value = true
-            val res = repository.signInAndSync(email.trim())
+            val res = if (password.isNotBlank()) {
+                repository.signInWithSupabase(email.trim(), password)
+            } else {
+                repository.signInAndSync(email.trim())
+            }
             _isSyncing.value = false
             onComplete(res.error)
+        }
+    }
+
+    fun exportExternalBackup(output: java.io.OutputStream, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val msg = runCatching {
+                val bundle = output.use { repository.exportBackupBundle(it) }
+                "Exported ${bundle.notes.size} notes, ${bundle.notebooks.size} notebooks, ${bundle.reminders.size} reminders"
+            }.getOrElse { "Backup export failed: ${it.message}" }
+            onResult(msg)
+        }
+    }
+
+    fun restoreExternalBackup(input: java.io.InputStream, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val msg = runCatching {
+                val summary = input.use { repository.restoreBackupBundle(it) }
+                "Restored ${summary.notesRestored} notes, ${summary.notebooksRestored} notebooks, ${summary.remindersRestored} reminders"
+            }.getOrElse { "Backup restore failed: ${it.message}" }
+            onResult(msg)
         }
     }
 

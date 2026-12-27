@@ -16,7 +16,9 @@ import com.personal.notes.data.model.SortDirection
 import com.personal.notes.data.model.SortField
 import com.personal.notes.data.model.ThemeMode
 import com.personal.notes.data.model.UserPreferences
+import com.personal.notes.sync.SupabaseSession
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "folio_preferences")
@@ -38,6 +40,12 @@ class PreferencesRepository(private val context: Context) {
         val SORT_DIRECTION = stringPreferencesKey("sort_direction")
         val SIGNED_IN_EMAIL = stringPreferencesKey("signed_in_email")
         val LAST_SYNCED_AT = longPreferencesKey("last_synced_at")
+        val REAL_SYNC_BOOTSTRAP_DONE = booleanPreferencesKey("real_sync_bootstrap_done")
+        val LAST_CHANGE_SEQ = longPreferencesKey("last_change_seq")
+        val AUTH_ACCESS_TOKEN = stringPreferencesKey("auth_access_token")
+        val AUTH_REFRESH_TOKEN = stringPreferencesKey("auth_refresh_token")
+        val AUTH_USER_ID = stringPreferencesKey("auth_user_id")
+        val AUTH_EXPIRES_AT = longPreferencesKey("auth_expires_at")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -68,6 +76,8 @@ class PreferencesRepository(private val context: Context) {
             } ?: SortDirection.DESC,
             signedInEmail = prefs[Keys.SIGNED_IN_EMAIL],
             lastSyncedAt = prefs[Keys.LAST_SYNCED_AT],
+            realSyncBootstrapDone = prefs[Keys.REAL_SYNC_BOOTSTRAP_DONE] ?: false,
+            lastChangeSeq = prefs[Keys.LAST_CHANGE_SEQ] ?: 0L,
         )
     }
 
@@ -123,5 +133,50 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setLastSyncedAt(timestamp: Long) {
         context.dataStore.edit { it[Keys.LAST_SYNCED_AT] = timestamp }
+    }
+
+    suspend fun getRealSyncBootstrapDone(): Boolean =
+        context.dataStore.data.map { it[Keys.REAL_SYNC_BOOTSTRAP_DONE] ?: false }.first()
+
+    suspend fun setRealSyncBootstrapDone(done: Boolean) {
+        context.dataStore.edit { it[Keys.REAL_SYNC_BOOTSTRAP_DONE] = done }
+    }
+
+    suspend fun getLastChangeSeq(): Long =
+        context.dataStore.data.map { it[Keys.LAST_CHANGE_SEQ] ?: 0L }.first()
+
+    suspend fun setLastChangeSeq(seq: Long) {
+        context.dataStore.edit { it[Keys.LAST_CHANGE_SEQ] = seq }
+    }
+
+    suspend fun getSupabaseSession(): SupabaseSession? = context.dataStore.data.map { prefs ->
+        val token = prefs[Keys.AUTH_ACCESS_TOKEN] ?: return@map null
+        val userId = prefs[Keys.AUTH_USER_ID] ?: return@map null
+        val email = prefs[Keys.SIGNED_IN_EMAIL] ?: return@map null
+        SupabaseSession(
+            accessToken = token,
+            refreshToken = prefs[Keys.AUTH_REFRESH_TOKEN].orEmpty(),
+            userId = userId,
+            email = email,
+            expiresAtEpochSec = prefs[Keys.AUTH_EXPIRES_AT] ?: 0L,
+        )
+    }.first()
+
+    suspend fun saveSupabaseSession(session: SupabaseSession?) {
+        context.dataStore.edit { prefs ->
+            if (session == null) {
+                prefs.remove(Keys.AUTH_ACCESS_TOKEN)
+                prefs.remove(Keys.AUTH_REFRESH_TOKEN)
+                prefs.remove(Keys.AUTH_USER_ID)
+                prefs.remove(Keys.AUTH_EXPIRES_AT)
+                prefs.remove(Keys.SIGNED_IN_EMAIL)
+            } else {
+                prefs[Keys.AUTH_ACCESS_TOKEN] = session.accessToken
+                prefs[Keys.AUTH_REFRESH_TOKEN] = session.refreshToken
+                prefs[Keys.AUTH_USER_ID] = session.userId
+                prefs[Keys.AUTH_EXPIRES_AT] = session.expiresAtEpochSec
+                prefs[Keys.SIGNED_IN_EMAIL] = session.email
+            }
+        }
     }
 }

@@ -1,18 +1,29 @@
 package com.personal.notes.data.repository
 
+import com.personal.notes.data.backup.BackupManager
+import com.personal.notes.data.backup.FolioBackupBundle
+import com.personal.notes.data.backup.RestoreSummary
 import com.personal.notes.data.db.NotesDao
+import com.personal.notes.data.db.NotesDatabase
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteFilterScope
 import com.personal.notes.data.model.NoteLinkCrossRef
 import com.personal.notes.data.model.NoteNotebookCrossRef
 import com.personal.notes.data.model.NoteTagCrossRef
 import com.personal.notes.data.model.NotebookEntity
+import com.personal.notes.data.model.ReminderEntity
 import com.personal.notes.data.model.SyncStatus
 import com.personal.notes.data.model.TagEntity
 import com.personal.notes.data.parser.MarkdownParser
 import com.personal.notes.data.prefs.PreferencesRepository
+import com.personal.notes.data.sync.RoomSyncStore
+import com.personal.notes.sync.SupabaseHttpSyncBackend
+import com.personal.notes.sync.SyncEngine
+import com.personal.notes.sync.SyncRemoteBackend
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 
 data class SyncResult(
@@ -40,7 +51,24 @@ class NotesRepository(
     private val dao: NotesDao,
     val preferencesRepository: PreferencesRepository,
     private val syncGateway: CloudSyncGateway = LocalStubSyncGateway(),
+    private val database: NotesDatabase? = null,
+    private val remoteSyncBackend: SyncRemoteBackend? = null,
+    private val deviceLabel: String = "Android",
 ) {
+
+    private val syncEngine: SyncEngine? by lazy {
+        val remote = remoteSyncBackend ?: return@lazy null
+        SyncEngine(
+            store = RoomSyncStore(
+                database = database,
+                dao = dao,
+                prefs = preferencesRepository,
+                onNoteApplied = { reindexDerivedRelations(it) },
+            ),
+            remote = remote,
+            deviceLabel = deviceLabel,
+        )
+    }
 
     fun observeNotes(scope: NoteFilterScope): Flow<List<NoteEntity>> = when (scope) {
         NoteFilterScope.AllNotes -> dao.observeAllActiveNotes()
@@ -61,9 +89,13 @@ class NotesRepository(
     fun observeNoteById(noteId: String): Flow<NoteEntity?> = dao.observeNoteById(noteId)
     fun observeNotebookIdsForNote(noteId: String): Flow<List<String>> = dao.observeNotebookIdsForNote(noteId)
     fun observeBacklinks(noteId: String): Flow<List<NoteEntity>> = dao.observeBacklinks(noteId)
+    fun observeRemindersForNote(noteId: String): Flow<List<ReminderEntity>> = dao.observeRemindersForNote(noteId)
+    fun observeActiveReminders(): Flow<List<ReminderEntity>> = dao.observeActiveReminders()
 
     suspend fun getNoteById(noteId: String): NoteEntity? = dao.getNoteById(noteId)
     suspend fun getAllActiveNotesOnce(): List<NoteEntity> = dao.getAllActiveNotesOnce()
+    suspend fun getActiveRemindersOnce(): List<ReminderEntity> = dao.getActiveRemindersOnce()
+    suspend fun getReminderById(id: String): ReminderEntity? = dao.getReminderById(id)
 
     suspend fun createNote(
         title: String = "",
@@ -79,6 +111,7 @@ class NotesRepository(
             excerpt = MarkdownParser.buildExcerpt(contentMarkdown),
             hasTodos = MarkdownParser.hasChecklists(contentMarkdown),
             syncStatus = SyncStatus.PENDING,
+            clientMutationId = UUID.randomUUID().toString(),
             createdAt = now,
             updatedAt = now,
         )
@@ -99,6 +132,7 @@ class NotesRepository(
             hasTodos = MarkdownParser.hasChecklists(contentMarkdown),
             syncStatus = SyncStatus.PENDING,
             version = existing.version + 1,
+            clientMutationId = UUID.randomUUID().toString(),
             updatedAt = System.currentTimeMillis(),
         )
         dao.upsertNote(updated)
@@ -170,6 +204,7 @@ class NotesRepository(
                 trashedAt = now,
                 isQuickAccess = false,
                 syncStatus = SyncStatus.PENDING,
+                clientMutationId = UUID.randomUUID().toString(),
                 updatedAt = now,
             )
         )
@@ -186,17 +221,19 @@ class NotesRepository(
                 isTrashed = false,
                 trashedAt = null,
                 syncStatus = SyncStatus.PENDING,
+                clientMutationId = UUID.randomUUID().toString(),
                 updatedAt = System.currentTimeMillis(),
             )
         )
     }
 
     suspend fun permanentlyDeleteNote(noteId: String) {
-        dao.hardDeleteNote(noteId)
+        // Tombstone delete so permanent deletions sync reliably and remain recoverable
+        dao.tombstoneNote(noteId, System.currentTimeMillis(), UUID.randomUUID().toString())
     }
 
     suspend fun emptyTrash() {
-        dao.emptyTrash()
+        dao.tombstoneTrashedNotes(System.currentTimeMillis(), UUID.randomUUID().toString())
     }
 
     suspend fun setNotebooksForNote(noteId: String, notebookIds: Set<String>) {
@@ -225,6 +262,7 @@ class NotesRepository(
             coverColor = coverColor,
             coverImagePath = coverImagePath,
             syncStatus = SyncStatus.PENDING,
+            clientMutationId = UUID.randomUUID().toString(),
             updatedAt = now,
         )
         dao.upsertNotebook(entity)
@@ -233,7 +271,7 @@ class NotesRepository(
 
     suspend fun deleteNotebook(notebookId: String) {
         dao.detachChildNotebooks(notebookId)
-        dao.softDeleteNotebook(notebookId, System.currentTimeMillis())
+        dao.softDeleteNotebook(notebookId, System.currentTimeMillis(), UUID.randomUUID().toString())
     }
 
     suspend fun renameTag(tagId: String, newName: String): Result<Unit> {
@@ -277,8 +315,75 @@ class NotesRepository(
 
     suspend fun deleteTag(tagId: String) {
         dao.clearNotesForTag(tagId)
-        dao.softDeleteTag(tagId, System.currentTimeMillis())
+        dao.softDeleteTag(tagId, System.currentTimeMillis(), UUID.randomUUID().toString())
     }
+
+    // --- Reminders CRUD ---
+    suspend fun createOrUpdateReminder(
+        id: String? = null,
+        noteId: String?,
+        title: String,
+        triggerAt: Long,
+    ): ReminderEntity {
+        val now = System.currentTimeMillis()
+        val existing = id?.let { dao.getReminderById(it) }
+        val reminder = (existing ?: ReminderEntity(
+            id = id ?: UUID.randomUUID().toString(),
+            noteId = noteId,
+            title = title.trim(),
+            triggerAt = triggerAt,
+            createdAt = now,
+        )).copy(
+            noteId = noteId,
+            title = title.trim().ifBlank { "Reminder" },
+            triggerAt = triggerAt,
+            isCompleted = false,
+            firedAtAndroid = null,
+            firedAtDesktop = null,
+            isDeleted = false,
+            deletedAt = null,
+            syncStatus = SyncStatus.PENDING,
+            clientMutationId = UUID.randomUUID().toString(),
+            updatedAt = now,
+        )
+        dao.upsertReminder(reminder)
+        return reminder
+    }
+
+    suspend fun setReminderCompleted(reminderId: String, completed: Boolean): ReminderEntity? {
+        val existing = dao.getReminderById(reminderId) ?: return null
+        val updated = existing.copy(
+            isCompleted = completed,
+            syncStatus = SyncStatus.PENDING,
+            clientMutationId = UUID.randomUUID().toString(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        dao.upsertReminder(updated)
+        return updated
+    }
+
+    suspend fun markReminderFiredOnAndroid(reminderId: String, firedAt: Long = System.currentTimeMillis()) {
+        val existing = dao.getReminderById(reminderId) ?: return
+        dao.upsertReminder(
+            existing.copy(
+                firedAtAndroid = firedAt,
+                syncStatus = SyncStatus.PENDING,
+                clientMutationId = UUID.randomUUID().toString(),
+                updatedAt = firedAt,
+            ),
+        )
+    }
+
+    suspend fun deleteReminder(reminderId: String) {
+        dao.softDeleteReminder(reminderId, System.currentTimeMillis(), UUID.randomUUID().toString())
+    }
+
+    // --- External Backup & Restore (survives uninstall) ---
+    suspend fun exportBackupBundle(output: OutputStream): FolioBackupBundle =
+        BackupManager.exportToStream(dao, output)
+
+    suspend fun restoreBackupBundle(input: InputStream): RestoreSummary =
+        BackupManager.restoreFromStream(dao, input) { note -> reindexDerivedRelations(note) }
 
     suspend fun searchNotes(rawQuery: String, titleOnly: Boolean): List<NoteEntity> {
         val trimmed = rawQuery.trim()
@@ -311,6 +416,18 @@ class NotesRepository(
         }
     }
 
+    suspend fun signInWithSupabase(email: String, password: String): SyncResult {
+        val backend = remoteSyncBackend as? SupabaseHttpSyncBackend
+            ?: return signInAndSync(email)
+        return runCatching {
+            val session = backend.signInWithPassword(email, password)
+            preferencesRepository.saveSupabaseSession(session)
+            runSync()
+        }.getOrElse { e ->
+            SyncResult(0, 0, 0, error = e.message ?: "Sign-in failed")
+        }
+    }
+
     suspend fun signInAndSync(email: String): SyncResult {
         preferencesRepository.setSignedInEmail(email)
         dao.stampLocalNotesWithUser(email)
@@ -320,11 +437,28 @@ class NotesRepository(
     }
 
     suspend fun signOut() {
-        preferencesRepository.setSignedInEmail(null)
+        preferencesRepository.saveSupabaseSession(null)
     }
 
     suspend fun runSync(): SyncResult {
         val prefs = preferencesRepository.preferences.first()
+        val session = preferencesRepository.getSupabaseSession()
+        val engine = syncEngine
+        if (engine != null) {
+            val userId = session?.userId ?: prefs.signedInEmail
+                ?: return SyncResult(0, 0, 0, error = "Sign in to sync your notes")
+            val summary = engine.sync(userId)
+            if (summary.error == null) {
+                preferencesRepository.setLastSyncedAt(System.currentTimeMillis())
+            }
+            return SyncResult(
+                pushedCount = summary.pushedCount,
+                pulledCount = summary.pulledCount,
+                conflictsCount = summary.conflictCount,
+                error = summary.error,
+            )
+        }
+
         val email = prefs.signedInEmail
             ?: return SyncResult(0, 0, 0, error = "Sign in to sync your notes")
         val pending = dao.getPendingNotes()

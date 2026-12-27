@@ -109,7 +109,7 @@ fun AuthScreen(
                     when {
                         !email.contains("@") -> errorMsg = "Enter a valid email address"
                         password.length < 6 -> errorMsg = "Password must be at least 6 characters"
-                        else -> appViewModel.signIn(email) { err ->
+                        else -> appViewModel.signIn(email, password) { err ->
                             if (err != null) errorMsg = err else onNavigateBack()
                         }
                     }

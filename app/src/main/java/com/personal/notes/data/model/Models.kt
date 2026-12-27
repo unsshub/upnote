@@ -40,10 +40,15 @@ data class NotebookEntity(
     val name: String,
     @ColumnInfo(name = "cover_color") val coverColor: String = "#3654D1",
     @ColumnInfo(name = "cover_image_path") val coverImagePath: String? = null,
+    @ColumnInfo(name = "cover_image_remote_path") val coverImageRemotePath: String? = null,
     val icon: String = "book",
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
+    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
     @ColumnInfo(name = "sync_status") val syncStatus: SyncStatus = SyncStatus.PENDING,
+    val version: Int = 1,
+    @ColumnInfo(name = "base_version") val baseVersion: Int = 0,
+    @ColumnInfo(name = "client_mutation_id") val clientMutationId: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
 )
@@ -69,8 +74,11 @@ data class NoteEntity(
     @ColumnInfo(name = "is_trashed") val isTrashed: Boolean = false,
     @ColumnInfo(name = "trashed_at") val trashedAt: Long? = null,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
+    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
     @ColumnInfo(name = "sync_status") val syncStatus: SyncStatus = SyncStatus.PENDING,
     val version: Int = 1,
+    @ColumnInfo(name = "base_version") val baseVersion: Int = 0,
+    @ColumnInfo(name = "client_mutation_id") val clientMutationId: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
 )
@@ -118,7 +126,11 @@ data class TagEntity(
     @ColumnInfo(name = "name_lower") val nameLower: String = name.lowercase(),
     @ColumnInfo(name = "is_hidden_in_sidebar") val isHiddenInSidebar: Boolean = false,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
+    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
     @ColumnInfo(name = "sync_status") val syncStatus: SyncStatus = SyncStatus.PENDING,
+    val version: Int = 1,
+    @ColumnInfo(name = "base_version") val baseVersion: Int = 0,
+    @ColumnInfo(name = "client_mutation_id") val clientMutationId: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
 )
@@ -171,6 +183,61 @@ data class NoteLinkCrossRef(
     @ColumnInfo(name = "target_note_id") val targetNoteId: String,
 )
 
+@Entity(
+    tableName = "reminders",
+    indices = [
+        Index(value = ["note_id"]),
+        Index(value = ["trigger_at"]),
+        Index(value = ["sync_status"]),
+    ],
+)
+data class ReminderEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "user_id") val userId: String? = null,
+    @ColumnInfo(name = "note_id") val noteId: String? = null,
+    val title: String,
+    @ColumnInfo(name = "trigger_at") val triggerAt: Long,
+    @ColumnInfo(name = "is_completed") val isCompleted: Boolean = false,
+    @ColumnInfo(name = "fired_at_android") val firedAtAndroid: Long? = null,
+    @ColumnInfo(name = "fired_at_desktop") val firedAtDesktop: Long? = null,
+    @ColumnInfo(name = "snoozed_until") val snoozedUntil: Long? = null,
+    @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
+    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
+    @ColumnInfo(name = "sync_status") val syncStatus: SyncStatus = SyncStatus.PENDING,
+    val version: Int = 1,
+    @ColumnInfo(name = "base_version") val baseVersion: Int = 0,
+    @ColumnInfo(name = "client_mutation_id") val clientMutationId: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(
+    tableName = "attachments",
+    indices = [
+        Index(value = ["note_id"]),
+        Index(value = ["sync_status"]),
+    ],
+)
+data class AttachmentEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "user_id") val userId: String? = null,
+    @ColumnInfo(name = "note_id") val noteId: String? = null,
+    @ColumnInfo(name = "file_name") val fileName: String,
+    @ColumnInfo(name = "mime_type") val mimeType: String,
+    @ColumnInfo(name = "size_bytes") val sizeBytes: Long = 0L,
+    val sha256: String,
+    @ColumnInfo(name = "local_path") val localPath: String? = null,
+    @ColumnInfo(name = "storage_path") val storagePath: String? = null,
+    @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
+    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
+    @ColumnInfo(name = "sync_status") val syncStatus: SyncStatus = SyncStatus.PENDING,
+    val version: Int = 1,
+    @ColumnInfo(name = "base_version") val baseVersion: Int = 0,
+    @ColumnInfo(name = "client_mutation_id") val clientMutationId: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis(),
+)
+
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accentHex: String = "#3654D1",
@@ -186,6 +253,8 @@ data class UserPreferences(
     val sortDirection: SortDirection = SortDirection.DESC,
     val signedInEmail: String? = null,
     val lastSyncedAt: Long? = null,
+    val realSyncBootstrapDone: Boolean = false,
+    val lastChangeSeq: Long = 0L,
 )
 
 data class HeadingTocItem(

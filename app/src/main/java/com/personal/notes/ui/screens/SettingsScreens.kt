@@ -3,6 +3,8 @@ package com.personal.notes.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -79,6 +81,32 @@ fun SettingsHomeScreen(
     val cs = MaterialTheme.colorScheme
     val ext = LocalNoteColors.current
 
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            val out = context.contentResolver.openOutputStream(uri)
+            if (out != null) {
+                appViewModel.exportExternalBackup(out) { msg ->
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                }
+            }
+        }
+    }
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val input = context.contentResolver.openInputStream(uri)
+            if (input != null) {
+                appViewModel.restoreExternalBackup(input) { msg ->
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = cs.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -146,6 +174,23 @@ fun SettingsHomeScreen(
             SettingsNavRow("Appearance & Themes", "Light/Dark mode, accent colors, list density", onOpenTheme)
             HorizontalDivider(color = ext.border)
             SettingsNavRow("Editor", "Fonts, size, line spacing, Typewriter mode", onOpenEditor)
+            HorizontalDivider(color = ext.border)
+            SettingsNavRow(
+                title = "Export backup file (outside app)",
+                subtitle = "Save a restorable JSON backup to Downloads or external storage",
+                onClick = {
+                    val fileName = "folio-notes-backup-${System.currentTimeMillis()}.json"
+                    exportBackupLauncher.launch(fileName)
+                },
+            )
+            HorizontalDivider(color = ext.border)
+            SettingsNavRow(
+                title = "Restore from backup file",
+                subtitle = "Import notes, notebooks, tags, and reminders from a backup file",
+                onClick = {
+                    restoreBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                },
+            )
             HorizontalDivider(color = ext.border)
             SettingsNavRow(
                 title = "Export all notes as Markdown",
