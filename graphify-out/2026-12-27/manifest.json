@@ -30,10 +30,10 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/personal/notes/data/parser/MarkdownParser.kt": {
-    "mtime": 1798308075.8858848,
-    "seen": 1798308495.6967232,
-    "ast_hash": "311c90ce2b055318bbeca2026c8ec3ea",
-    "semantic_hash": "311c90ce2b055318bbeca2026c8ec3ea"
+    "mtime": 1798390827.187963,
+    "seen": 1798390838.5773213,
+    "ast_hash": "5e1bd200dcd5123d238c28619854b8f7",
+    "semantic_hash": ""
   },
   "app/src/main/java/com/personal/notes/data/prefs/PreferencesRepository.kt": {
     "mtime": 1798305249.935171,
@@ -60,9 +60,9 @@
     "semantic_hash": "d7807e7551db8d03f20e5d079e0fb679"
   },
   "app/src/main/java/com/personal/notes/ui/components/Primitives.kt": {
-    "mtime": 1798309577.3291905,
-    "seen": 1798309605.7120266,
-    "ast_hash": "90fca027bbde63fd39fe248cf62202be",
+    "mtime": 1798390827.195963,
+    "seen": 1798390838.5773294,
+    "ast_hash": "870398462cc9578dc89cb8ddb2528c82",
     "semantic_hash": ""
   },
   "app/src/main/java/com/personal/notes/ui/screens/AuthScreen.kt": {
@@ -84,8 +84,8 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/personal/notes/ui/screens/NoteEditorScreen.kt": {
-    "mtime": 1798388959.158033,
-    "seen": 1798388996.1305552,
+    "mtime": 1798390274.2947798,
+    "seen": 1798390838.577334,
     "ast_hash": "a67fafec9e0615b7e28f684b6c750f54",
     "semantic_hash": ""
   },
@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "HANDOFF.md": {
-    "mtime": 1798388970.0350049,
-    "seen": 1798388996.1305792,
-    "ast_hash": "f2d0e30b31e1273557caa12e6680e0e1",
+    "mtime": 1798390827.2039628,
+    "seen": 1798390838.5773559,
+    "ast_hash": "4e800779edadf8d8640891aa33a6444e",
     "semantic_hash": ""
   }
 }

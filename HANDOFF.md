@@ -8,8 +8,9 @@ Folio Notes (`com.personal.notes`) is an offline-first, clean-room Android-nativ
 
 ## 2. STACK AND SETUP
 - **Language / UI:** Kotlin 2.1.10, Jetpack Compose (BOM `2025.02.00`), Material 3, Navigation Compose `2.8.8`.
-- **Storage / Jobs:** Room `2.7.0` (SQLite + `@Fts4`, DB `folio_notes.db`, schema v2), Jetpack DataStore Preferences `1.1.3`, WorkManager `2.10.0`.
-- **Cloud Schema (not yet wired live):** Supabase Postgres + RLS in `replica/schema.sql`.
+- **Storage / Jobs:** Room `2.7.0` (SQLite + `@Fts4`, DB `folio_notes.db`, schema v3 with `MIGRATION_1_2`, `MIGRATION_2_3`, no destructive fallback), Jetpack DataStore Preferences `1.1.3`, WorkManager `2.10.0`, AlarmManager exact reminder scheduling.
+- **Shared Sync Module:** `:shared` pure Kotlin library (`SyncEngine`, `SupabaseHttpSyncBackend`, `InMemorySyncServer`) using `SUPABASE_URL` + `SUPABASE_ANON_KEY` only (no `service_role`).
+- **Cloud Schema:** Supabase Postgres + RLS + monotonic cursor (`sync_change_log`) + idempotent push RPCs (`sync_applied_mutations`) + `reminders` + `attachments` in `replica/schema.sql`.
 - **JDK requirement:** System default Java 21 on this host is JRE-only (no `javac`). Always run Gradle with JDK 17:
   ```bash
   JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew testDebugUnitTest assembleDebug
@@ -62,8 +63,9 @@ Folio Notes (`com.personal.notes`) is an offline-first, clean-room Android-nativ
 - **Pin, Quick Access, Sort/Layout, Trash:** Working (`NoteListScreen`, `TrashScreen`, `NotesAppViewModel`, `NoteCardItem` with `Show more` / `Show less` full-content expansion).
 - **Themes, accent presets & editor typography:** Working (`Theme.kt`, `SettingsScreens.kt`, 34/34 WCAG AA pairs verified in `replica/design/tokens.json`).
 - **Multi-select batch actions:** Partial — batch pin, merge, and trash work (`NoteListScreen`); batch move/tag not yet added.
-- **Cloud auth & delta sync:** Partial — `AuthScreen`, `SyncWorker`, `NotesRepository.signInAndSync`/`runSync`, and `replica/schema.sql` are ready, but `LocalStubSyncGateway` is a local stub (no live Supabase network calls yet).
-- **Local backup export:** Partial — clipboard Markdown bundle export works (`SettingsHomeScreen`); Storage Access Framework file export/import not yet added.
+- **Cloud auth & delta sync:** Working (`:shared` `SyncEngine` + `SupabaseHttpSyncBackend` wired into `NotesRepository`, stub-to-real-sync bootstrap, monotonic `sync_change_log` cursor, idempotent `client_mutation_id` pushes, conflict handling for notes/notebooks/tags/reminders, tombstone deletes). Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` in untracked `local.properties` to connect to a live Supabase project.
+- **Reminders (Android):** Working (`ReminderEntity`, `NoteEditorScreen` Reminders sheet, `ReminderAlarmScheduler` with `AlarmManager.setExactAndAllowWhileIdle`, `ReminderAlarmReceiver`, `ReminderBootReceiver`).
+- **Local backup export & restore:** Working — external SAF JSON backup export/restore outside `filesDir` (`BackupManager`, `SettingsHomeScreen`) + clipboard Markdown export + automatic pre-migration DB backup.
 - **Device/emulator visual QA:** Untested (`[Unverified]` on physical/emulated Android screen; no device attached to `adb`).
 
 ## 5. SETTINGS AND DEFAULTS
@@ -118,6 +120,7 @@ All stored in DataStore `folio_preferences` (`PreferencesRepository.kt`), read v
 5. `graphify update .` -> Expect clean incremental graph rebuild after code edits.
 
 ## 11. CHANGELOG
+- `2026-12-27`: **Milestone 1 complete** — Updated `replica/schema.sql` with monotonic cursor (`sync_change_log`), idempotent push RPCs, `reminders`, and `attachments`; added `:shared` `SyncEngine` + `SupabaseHttpSyncBackend`; upgraded Room to v3 (`MIGRATION_2_3`, removed destructive fallback, pre-migration backup + SAF external backup/restore, tombstone deletes); added Android Reminders UI + `AlarmManager` exact notifications; verified with `:shared:test` (6/6) and `:app:testDebugUnitTest` (20/20).
 - `2026-12-27`: Added `Show more` / `Show less` button to `NoteCardItem` (`Primitives.kt`) using `MarkdownParser.formatPlainPreview()` so note/task cards in the main list and grid can expand to show full content.
 - `2026-12-27`: Added `Show more` / `Show less` toggle to the Tasks card in `NoteEditorScreen.kt` so overflowing checklist items can expand to show full multi-line content.
 - `2026-12-27`: Fixed editor `Done` button in `NoteEditorScreen.kt` to save, hide the keyboard, and exit the note via `onNavigateBack()`. Cancelled richer notebook thumbnail customization per user request.
@@ -134,5 +137,6 @@ All stored in DataStore `folio_preferences` (`PreferencesRepository.kt`), read v
 - `handoff` — Update this `HANDOFF.md` at the end of the next session.
 
 ## 13. NEXT SESSION FOCUS
-1. **On-device/emulator visual QA (`M01`):** Verify real-device UI/IME layout, editor `Done` exit flow, and notebook thumbnails on a connected Android device/emulator.
-2. **Live cloud sync (`/replica-backend`):** Wire live Supabase Auth + Postgres delta sync (`replica/schema.sql`) to replace `LocalStubSyncGateway` (the last 2 remaining must-haves).
+1. **Milestone 2 — Linux Mint Desktop App (`:desktop`):** Build Compose Multiplatform Desktop app reusing `:shared`, local SQLite DB, and 3-pane desktop UI (after user reviews Milestone 1 test results).
+2. **Milestone 3 — Native Linux Mint Notifications & Background Daemon:** Headless `--daemon` mode + `systemd --user` service + Cinnamon notifications + missed-reminder catch-up.
+3. **Milestone 4 — `.deb` Packaging for Linux Mint 22.1.**
