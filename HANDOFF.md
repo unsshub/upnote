@@ -52,6 +52,10 @@ Folio Notes (`com.personal.notes`) is an offline-first, clean-room Android-nativ
 - `app/src/main/java/com/personal/notes/ui/screens/SettingsScreens.kt` — Settings Home (`S14`), Appearance (`S15`), Editor Settings (`S16`).
 - `app/src/test/java/com/personal/notes/MarkdownParserTest.kt` — 6 pure JVM parser/tree/checklist unit tests.
 - `app/src/test/java/com/personal/notes/FlowsE2ETest.kt` — 9 Robolectric + in-memory Room + DataStore flow tests (`F01`–`F09`).
+- `app/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml` & `app/src/main/res/mipmap-anydpi-v26/ic_launcher{,_round}.xml` — Android adaptive + monochrome vector launcher icons from `folio-notes-icon.svg`.
+- `app/src/main/java/com/personal/notes/data/sync/AndroidSyncCoordinator.kt` — Live Android sync triggers (2.5s post-edit debounce, app start, foreground resume, network return, Supabase Realtime, 60s foreground fallback).
+- `shared/src/main/kotlin/com/personal/notes/sync/` — Shared `SyncEngine`, `SupabaseHttpSyncBackend`, `SupabaseRealtimeListener`, `CoverThumbnailSpec`, `SyncStore`, `SyncModels`, `InMemorySyncServer`.
+- `desktop/src/main/kotlin/com/personal/notes/desktop/` — Linux Mint Compose Desktop app (`Main.kt`, `DesktopAppController.kt`, `DesktopSqliteStore.kt`, `DesktopSessionStore.kt`, `DesktopMarkdownUtils.kt`, `DesktopMainScreen.kt`, `DesktopNotebookThumbnail.kt`, `DesktopTheme.kt`) + `desktop/src/main/resources/folio-notes-icon.png`.
 - `replica/` — Recon (`recon.md`), architecture (`architecture.md`, `schema.sql`), design tokens (`design/`), feature matrix (`features.csv`), build log (`build-log.md`), QA (`test-plan.md`, `bugs.md`, `parity.md`).
 - Project root reference images (untracked): `Done button.jpg`, `notebook thumbnil.jpg`, `notebook thumbnil side bar.jpg`.
 
@@ -108,9 +112,9 @@ All stored in DataStore `folio_preferences` (`PreferencesRepository.kt`), read v
 9. **User-stated UX rule:** Clicking **`Done`** in `NoteEditorScreen` must save and **exit from the note** (navigate back to the note list), not remain on the note screen.
 
 ## 8. KNOWN BUGS AND LIMITS
-- **[Verified in code] Cloud sync is stubbed:** `LocalStubSyncGateway` in `NotesRepository.kt` marks notes `SYNCED` locally without network traffic. Live Supabase sync requires implementing `CloudSyncGateway` with `supabase-kt`.
-- **[Verified in code] Minor Compose deprecation warnings:** `Icons.Rounded.FormatListBulleted`, `Icons.Rounded.MergeType`, and `Modifier.menuAnchor()` emit deprecation warnings during `compileDebugKotlin`.
-- **[Suspected] Real-device UI/IME layout not visually verified:** No Android emulator/device was attached during builds, so `M01` in `replica/test-plan.md` is still pending on-device verification.
+- **[Verified in code] Minor Compose deprecation warnings:** `Icons.Rounded.MergeType`, `Icons.Rounded.Sort`, and `Modifier.menuAnchor()` emit deprecation warnings during Kotlin compilation.
+- **[Pending user setup] Live binary cover Storage & Realtime SQL:** Live cover image binary transfer requires creating the private `folio-media` bucket + Storage RLS policy in Supabase Dashboard; instant `<10s` Realtime push requires running `alter publication supabase_realtime add table public.sync_change_log;` in Supabase SQL Editor.
+- **[Unverified visually in headless session] Packaged `.deb` GUI rendering:** Verified clean startup, SQLite init, and live HTTPS sync from `/tmp` on `folio-notes_1.0.0-1_amd64.deb`, but interactive Cinnamon GUI rendering needs visual check on your desktop.
 
 ## 9. DECISIONS AND WHY
 - **Android native (Kotlin + Compose) over React Native:** Explicit user choice.
@@ -120,8 +124,8 @@ All stored in DataStore `folio_preferences` (`PreferencesRepository.kt`), read v
 - **Personal-use scope:** Excluded Play Billing/50-note paywall, Spaces, biometric lock, attachments, and desktop/iOS apps (documented in `replica/recon.md` and `replica/features.csv`).
 
 ## 10. REGRESSION CHECKLIST
-1. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :shared:test :desktop:test :app:testDebugUnitTest` -> Expect **28 / 28 offline tests passing** (`SyncEngineTest` 6 + `DesktopSyncAndDbTest` 2 + `MarkdownParserTest` 6 + `FlowsE2ETest` 9 + `Milestone1SyncAndMigrationTest` 5; `liveSupabaseSyncEngineRoundTrip_whenEnabled` skipped unless `RUN_LIVE_SUPABASE_GATE=true`, giving **29 / 29** when enabled).
-2. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:assembleDebug` -> Expect `BUILD SUCCESSFUL` and updated `app/build/outputs/apk/debug/app-debug.apk`.
+1. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :shared:test :desktop:test :app:testDebugUnitTest` -> Expect **30 / 30 offline tests passing** (`SyncEngineTest` 7 + `DesktopSyncAndDbTest` 3 + `MarkdownParserTest` 6 + `FlowsE2ETest` 9 + `Milestone1SyncAndMigrationTest` 5; `liveSupabaseSyncEngineRoundTrip_whenEnabled` skipped unless `RUN_LIVE_SUPABASE_GATE=true`, giving **31 / 31** when enabled).
+2. `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:assembleDebug :desktop:packageDeb` -> Expect `BUILD SUCCESSFUL` and updated `app/build/outputs/apk/debug/app-debug.apk` + `desktop/build/compose/binaries/main/deb/folio-notes_1.0.0-1_amd64.deb`.
 3. `python3 /home/unss/.gemini/config/skills/replica-design/contrast.py replica/design/tokens.json` -> Expect `34 pairs, 0 failing AA`.
 4. `python3 /home/unss/.gemini/config/skills/replica-diff/parity.py replica/features.csv` -> Expect `>= 89.0 / 100` (20+ of 22 must-haves).
 5. `graphify update .` -> Expect clean incremental graph rebuild after code edits.
