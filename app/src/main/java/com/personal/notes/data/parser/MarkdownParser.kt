@@ -136,6 +136,21 @@ object MarkdownParser {
         return if (cleaned.length <= maxChars) cleaned else cleaned.take(maxChars - 1).trimEnd() + "…"
     }
 
+    fun formatPlainPreview(markdown: String): String {
+        return markdown
+            .replace(Regex("(?m)^```.*$"), "")
+            .replace(Regex("(?m)^#{1,6}\\s+"), "")
+            .replace(Regex("(?m)^\\s*- \\[ ]\\s+"), "☐ ")
+            .replace(Regex("(?m)^\\s*- \\[[xX]]\\s+"), "☑ ")
+            .replace(Regex("(?m)^\\s*[-*>]\\s+"), "• ")
+            .replace(Regex("==(?:[a-z]+:)?(.*?)=="), "$1")
+            .replace(Regex("</?u>"), "")
+            .replace(Regex("[*_~`]+"), "")
+            .replace(WIKILINK_REGEX, "$1")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+    }
+
     fun wrapSelection(
         text: String,
         selectionStart: Int,

@@ -59,7 +59,7 @@ Folio Notes (`com.personal.notes`) is an offline-first, clean-room Android-nativ
 - **Inline `#tags` & tag management:** Working (`MarkdownParser.extractInlineTags`, `NotesRepository.renameTag`/`toggleTagHidden`/`deleteTag`, `TagManagementSheet`).
 - **Bi-directional `[[links]]`, backlinks & Heading TOC:** Working (`NoteEditorScreen`, `NotesDao.observeBacklinks`, `MarkdownParser.extractHeadings`).
 - **Global offline search & in-note search:** Working (`NotesRepository.searchNotes`, `SearchScreen`, `NoteEditorScreen` S07 bar).
-- **Pin, Quick Access, Sort/Layout, Trash:** Working (`NoteListScreen`, `TrashScreen`, `NotesAppViewModel`).
+- **Pin, Quick Access, Sort/Layout, Trash:** Working (`NoteListScreen`, `TrashScreen`, `NotesAppViewModel`, `NoteCardItem` with `Show more` / `Show less` full-content expansion).
 - **Themes, accent presets & editor typography:** Working (`Theme.kt`, `SettingsScreens.kt`, 34/34 WCAG AA pairs verified in `replica/design/tokens.json`).
 - **Multi-select batch actions:** Partial — batch pin, merge, and trash work (`NoteListScreen`); batch move/tag not yet added.
 - **Cloud auth & delta sync:** Partial — `AuthScreen`, `SyncWorker`, `NotesRepository.signInAndSync`/`runSync`, and `replica/schema.sql` are ready, but `LocalStubSyncGateway` is a local stub (no live Supabase network calls yet).
@@ -118,6 +118,7 @@ All stored in DataStore `folio_preferences` (`PreferencesRepository.kt`), read v
 5. `graphify update .` -> Expect clean incremental graph rebuild after code edits.
 
 ## 11. CHANGELOG
+- `2026-12-27`: Added `Show more` / `Show less` button to `NoteCardItem` (`Primitives.kt`) using `MarkdownParser.formatPlainPreview()` so note/task cards in the main list and grid can expand to show full content.
 - `2026-12-27`: Added `Show more` / `Show less` toggle to the Tasks card in `NoteEditorScreen.kt` so overflowing checklist items can expand to show full multi-line content.
 - `2026-12-27`: Fixed editor `Done` button in `NoteEditorScreen.kt` to save, hide the keyboard, and exit the note via `onNavigateBack()`. Cancelled richer notebook thumbnail customization per user request.
 - `2026-12-26` (`43ca9eb`): Added `NotebooksGridScreen`, 28dp sidebar notebook thumbnails, gallery cover photo picker (`MIGRATION_1_2`), and editor `Done` button + keyboard-hide chevron.

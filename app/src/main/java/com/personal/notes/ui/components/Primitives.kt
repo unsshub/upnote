@@ -48,6 +48,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteListLayout
 import com.personal.notes.data.model.SyncStatus
+import com.personal.notes.data.parser.MarkdownParser
 import com.personal.notes.ui.theme.AccentPreset
 import com.personal.notes.ui.theme.LocalNoteColors
 import com.personal.notes.ui.theme.NoteSpacing
@@ -153,15 +158,37 @@ fun NoteCardItem(
                 }
             }
 
-            if (layout != NoteListLayout.COMPACT && note.excerpt.isNotBlank()) {
+            val fullPreview = remember(note.id, note.contentMarkdown, note.excerpt) {
+                MarkdownParser.formatPlainPreview(note.contentMarkdown).ifBlank { note.excerpt }
+            }
+            var isExpanded by remember(note.id) { mutableStateOf(false) }
+            var hasOverflow by remember(note.id, fullPreview, layout) { mutableStateOf(false) }
+            val collapsedMaxLines = if (layout == NoteListLayout.GRID) 4 else 2
+
+            if (layout != NoteListLayout.COMPACT && fullPreview.isNotBlank()) {
                 Spacer(Modifier.height(NoteSpacing.xs))
                 Text(
-                    text = note.excerpt,
+                    text = fullPreview,
                     style = MaterialTheme.typography.bodyMedium,
                     color = ext.textMuted,
-                    maxLines = if (layout == NoteListLayout.GRID) 4 else 2,
+                    maxLines = if (isExpanded) Int.MAX_VALUE else collapsedMaxLines,
                     overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { result ->
+                        if (!isExpanded) {
+                            hasOverflow = result.hasVisualOverflow
+                        }
+                    },
                 )
+                if (hasOverflow || isExpanded) {
+                    Text(
+                        text = if (isExpanded) "Show less" else "Show more",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = cs.primary,
+                        modifier = Modifier
+                            .padding(top = NoteSpacing.xs)
+                            .clickable { isExpanded = !isExpanded },
+                    )
+                }
             }
 
             Spacer(Modifier.height(NoteSpacing.xs + 2.dp))
