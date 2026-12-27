@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "FolioNotes"
 include(":app")
+include(":shared")
