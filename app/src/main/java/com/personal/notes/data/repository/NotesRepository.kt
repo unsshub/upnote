@@ -21,7 +21,11 @@ import com.personal.notes.sync.SupabaseHttpSyncBackend
 import com.personal.notes.sync.SyncEngine
 import com.personal.notes.sync.SyncRemoteBackend
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -54,7 +58,25 @@ class NotesRepository(
     private val database: NotesDatabase? = null,
     private val remoteSyncBackend: SyncRemoteBackend? = null,
     private val deviceLabel: String = "Android",
+    private val coversDir: java.io.File? = null,
 ) {
+
+    var onLocalMutation: (() -> Unit)? = null
+    var onAuthChanged: ((Boolean) -> Unit)? = null
+
+    private val syncMutex = Mutex()
+    @Volatile
+    private var trailingSyncRequested = false
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    private val _lastSyncError = MutableStateFlow<String?>(null)
+    val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
+
+    private fun notifyLocalMutation() {
+        onLocalMutation?.invoke()
+    }
 
     private val syncEngine: SyncEngine? by lazy {
         val remote = remoteSyncBackend ?: return@lazy null
@@ -64,6 +86,7 @@ class NotesRepository(
                 dao = dao,
                 prefs = preferencesRepository,
                 onNoteApplied = { reindexDerivedRelations(it) },
+                coversDir = coversDir,
             ),
             remote = remote,
             deviceLabel = deviceLabel,
@@ -120,11 +143,13 @@ class NotesRepository(
             dao.insertNoteNotebook(NoteNotebookCrossRef(noteId = id, notebookId = notebookId))
         }
         reindexDerivedRelations(note)
+        notifyLocalMutation()
         return note
     }
 
     suspend fun saveNoteContent(noteId: String, title: String, contentMarkdown: String): NoteEntity? {
         val existing = dao.getNoteById(noteId) ?: return null
+        if (existing.title == title && existing.contentMarkdown == contentMarkdown) return existing
         val updated = existing.copy(
             title = title,
             contentMarkdown = contentMarkdown,
@@ -137,6 +162,7 @@ class NotesRepository(
         )
         dao.upsertNote(updated)
         reindexDerivedRelations(updated)
+        notifyLocalMutation()
         return updated
     }
 
@@ -146,18 +172,28 @@ class NotesRepository(
             note.copy(
                 isPinned = !note.isPinned,
                 syncStatus = SyncStatus.PENDING,
+                clientMutationId = UUID.randomUUID().toString(),
                 updatedAt = System.currentTimeMillis(),
             )
         )
+        notifyLocalMutation()
     }
 
     suspend fun setPinned(noteIds: Set<String>, pinned: Boolean) {
         val now = System.currentTimeMillis()
         noteIds.forEach { id ->
             dao.getNoteById(id)?.let {
-                dao.upsertNote(it.copy(isPinned = pinned, syncStatus = SyncStatus.PENDING, updatedAt = now))
+                dao.upsertNote(
+                    it.copy(
+                        isPinned = pinned,
+                        syncStatus = SyncStatus.PENDING,
+                        clientMutationId = UUID.randomUUID().toString(),
+                        updatedAt = now,
+                    )
+                )
             }
         }
+        notifyLocalMutation()
     }
 
     suspend fun toggleQuickAccess(noteId: String) {
@@ -166,9 +202,11 @@ class NotesRepository(
             note.copy(
                 isQuickAccess = !note.isQuickAccess,
                 syncStatus = SyncStatus.PENDING,
+                clientMutationId = UUID.randomUUID().toString(),
                 updatedAt = System.currentTimeMillis(),
             )
         )
+        notifyLocalMutation()
     }
 
     suspend fun duplicateNote(noteId: String): NoteEntity? {
@@ -208,6 +246,7 @@ class NotesRepository(
                 updatedAt = now,
             )
         )
+        notifyLocalMutation()
     }
 
     suspend fun moveNotesToTrash(noteIds: Set<String>) {
@@ -225,19 +264,32 @@ class NotesRepository(
                 updatedAt = System.currentTimeMillis(),
             )
         )
+        notifyLocalMutation()
     }
 
     suspend fun permanentlyDeleteNote(noteId: String) {
         // Tombstone delete so permanent deletions sync reliably and remain recoverable
         dao.tombstoneNote(noteId, System.currentTimeMillis(), UUID.randomUUID().toString())
+        notifyLocalMutation()
     }
 
     suspend fun emptyTrash() {
         dao.tombstoneTrashedNotes(System.currentTimeMillis(), UUID.randomUUID().toString())
+        notifyLocalMutation()
     }
 
     suspend fun setNotebooksForNote(noteId: String, notebookIds: Set<String>) {
         dao.replaceNotebooksForNote(noteId, notebookIds)
+        dao.getNoteById(noteId)?.let { note ->
+            dao.upsertNote(
+                note.copy(
+                    syncStatus = SyncStatus.PENDING,
+                    clientMutationId = UUID.randomUUID().toString(),
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+        notifyLocalMutation()
     }
 
     suspend fun createOrUpdateNotebook(
@@ -256,22 +308,26 @@ class NotesRepository(
         }
         val now = System.currentTimeMillis()
         val existing = existingList.find { it.id == targetId }
+        val coverChanged = existing?.coverImagePath != coverImagePath
         val entity = (existing ?: NotebookEntity(id = targetId, name = trimmed, createdAt = now)).copy(
             name = trimmed,
             parentId = parentId,
             coverColor = coverColor,
             coverImagePath = coverImagePath,
+            coverImageRemotePath = if (coverChanged) null else existing?.coverImageRemotePath,
             syncStatus = SyncStatus.PENDING,
             clientMutationId = UUID.randomUUID().toString(),
             updatedAt = now,
         )
         dao.upsertNotebook(entity)
+        notifyLocalMutation()
         return Result.success(entity)
     }
 
     suspend fun deleteNotebook(notebookId: String) {
         dao.detachChildNotebooks(notebookId)
         dao.softDeleteNotebook(notebookId, System.currentTimeMillis(), UUID.randomUUID().toString())
+        notifyLocalMutation()
     }
 
     suspend fun renameTag(tagId: String, newName: String): Result<Unit> {
@@ -291,6 +347,7 @@ class NotesRepository(
                 name = clean,
                 nameLower = clean.lowercase(),
                 syncStatus = SyncStatus.PENDING,
+                clientMutationId = UUID.randomUUID().toString(),
                 updatedAt = System.currentTimeMillis(),
             )
         )
@@ -299,6 +356,7 @@ class NotesRepository(
             val replaced = oldPattern.replace(note.contentMarkdown, "#$clean")
             saveNoteContent(note.id, note.title, replaced)
         }
+        notifyLocalMutation()
         return Result.success(Unit)
     }
 
@@ -308,14 +366,17 @@ class NotesRepository(
             tag.copy(
                 isHiddenInSidebar = !tag.isHiddenInSidebar,
                 syncStatus = SyncStatus.PENDING,
+                clientMutationId = UUID.randomUUID().toString(),
                 updatedAt = System.currentTimeMillis(),
             )
         )
+        notifyLocalMutation()
     }
 
     suspend fun deleteTag(tagId: String) {
         dao.clearNotesForTag(tagId)
         dao.softDeleteTag(tagId, System.currentTimeMillis(), UUID.randomUUID().toString())
+        notifyLocalMutation()
     }
 
     // --- Reminders CRUD ---
@@ -347,6 +408,7 @@ class NotesRepository(
             updatedAt = now,
         )
         dao.upsertReminder(reminder)
+        notifyLocalMutation()
         return reminder
     }
 
@@ -359,6 +421,7 @@ class NotesRepository(
             updatedAt = System.currentTimeMillis(),
         )
         dao.upsertReminder(updated)
+        notifyLocalMutation()
         return updated
     }
 
@@ -372,10 +435,12 @@ class NotesRepository(
                 updatedAt = firedAt,
             ),
         )
+        notifyLocalMutation()
     }
 
     suspend fun deleteReminder(reminderId: String) {
         dao.softDeleteReminder(reminderId, System.currentTimeMillis(), UUID.randomUUID().toString())
+        notifyLocalMutation()
     }
 
     // --- External Backup & Restore (survives uninstall) ---
@@ -422,8 +487,10 @@ class NotesRepository(
         return runCatching {
             val session = backend.signInWithPassword(email, password)
             preferencesRepository.saveSupabaseSession(session)
+            onAuthChanged?.invoke(true)
             runSync()
         }.getOrElse { e ->
+            _lastSyncError.value = e.message ?: "Sign-in failed"
             SyncResult(0, 0, 0, error = e.message ?: "Sign-in failed")
         }
     }
@@ -433,14 +500,38 @@ class NotesRepository(
         dao.stampLocalNotesWithUser(email)
         dao.stampLocalNotebooksWithUser(email)
         dao.stampLocalTagsWithUser(email)
+        onAuthChanged?.invoke(true)
         return runSync()
     }
 
     suspend fun signOut() {
         preferencesRepository.saveSupabaseSession(null)
+        _lastSyncError.value = null
+        onAuthChanged?.invoke(false)
     }
 
     suspend fun runSync(): SyncResult {
+        if (!syncMutex.tryLock()) {
+            trailingSyncRequested = true
+            return SyncResult(0, 0, 0)
+        }
+        try {
+            var latestResult: SyncResult
+            do {
+                trailingSyncRequested = false
+                _isSyncing.value = true
+                latestResult = runSyncInternal()
+                _lastSyncError.value = latestResult.error
+                _isSyncing.value = false
+            } while (trailingSyncRequested)
+            return latestResult
+        } finally {
+            _isSyncing.value = false
+            syncMutex.unlock()
+        }
+    }
+
+    private suspend fun runSyncInternal(): SyncResult {
         val prefs = preferencesRepository.preferences.first()
         val session = preferencesRepository.getSupabaseSession()
         val engine = syncEngine

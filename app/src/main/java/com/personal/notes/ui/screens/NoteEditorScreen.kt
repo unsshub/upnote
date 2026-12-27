@@ -116,6 +116,8 @@ fun NoteEditorScreen(
     var initialized by remember(noteId) { mutableStateOf(false) }
     var title by remember(noteId) { mutableStateOf("") }
     var bodyValue by remember(noteId) { mutableStateOf(TextFieldValue("")) }
+    var lastSyncedLocalTitle by remember(noteId) { mutableStateOf("") }
+    var lastSyncedLocalBody by remember(noteId) { mutableStateOf("") }
 
     val undoStack = remember(noteId) { mutableStateListOf<String>() }
     val redoStack = remember(noteId) { mutableStateListOf<String>() }
@@ -138,20 +140,35 @@ fun NoteEditorScreen(
         allActiveNotes = repository.getAllActiveNotesOnce()
     }
 
-    LaunchedEffect(note?.id) {
-        val loaded = note
-        if (loaded != null && !initialized) {
+    LaunchedEffect(note?.id, note?.version, note?.updatedAt) {
+        val loaded = note ?: return@LaunchedEffect
+        if (!initialized) {
             title = loaded.title
             bodyValue = TextFieldValue(loaded.contentMarkdown, TextRange(loaded.contentMarkdown.length))
+            lastSyncedLocalTitle = loaded.title
+            lastSyncedLocalBody = loaded.contentMarkdown
             initialized = true
+        } else {
+            // Refresh live when a remote pull updates the note, ONLY if the user is not currently typing unsaved edits
+            val hasUnsavedLocalTyping = title != lastSyncedLocalTitle || bodyValue.text != lastSyncedLocalBody
+            if (!hasUnsavedLocalTyping && (loaded.title != title || loaded.contentMarkdown != bodyValue.text)) {
+                title = loaded.title
+                val clampedCursor = bodyValue.selection.start.coerceIn(0, loaded.contentMarkdown.length)
+                bodyValue = TextFieldValue(loaded.contentMarkdown, TextRange(clampedCursor))
+                lastSyncedLocalTitle = loaded.title
+                lastSyncedLocalBody = loaded.contentMarkdown
+            }
         }
     }
 
     // Debounced local auto-save to Room
     LaunchedEffect(title, bodyValue.text, initialized) {
         if (!initialized) return@LaunchedEffect
+        if (title == lastSyncedLocalTitle && bodyValue.text == lastSyncedLocalBody) return@LaunchedEffect
         delay(350)
         repository.saveNoteContent(noteId, title, bodyValue.text)
+        lastSyncedLocalTitle = title
+        lastSyncedLocalBody = bodyValue.text
     }
 
     // Flush save when leaving editor

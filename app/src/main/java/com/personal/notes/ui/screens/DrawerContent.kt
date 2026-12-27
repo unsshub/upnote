@@ -82,6 +82,7 @@ fun DrawerContent(
     val unsyncedCount by appViewModel.unsyncedCount.collectAsState()
     val prefs by appViewModel.preferences.collectAsState()
     val isSyncing by appViewModel.isSyncing.collectAsState()
+    val lastSyncError by appViewModel.lastSyncError.collectAsState()
 
     var showHiddenTags by remember { mutableStateOf(false) }
 
@@ -108,6 +109,27 @@ fun DrawerContent(
                     isSyncing = isSyncing,
                     unsyncedCount = unsyncedCount,
                 )
+                val syncErr = lastSyncError
+                val syncedAt = prefs.lastSyncedAt
+                if (syncErr != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Sync error: $syncErr",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (syncedAt != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Last synced ${com.personal.notes.ui.components.formatShortTimestamp(syncedAt)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             IconButton(onClick = onOpenSettings) {
                 Icon(

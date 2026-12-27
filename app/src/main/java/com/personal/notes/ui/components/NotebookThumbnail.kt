@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.personal.notes.sync.NotebookCoverDefaults
 import com.personal.notes.ui.theme.parseHexColorOrDefault
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,8 +82,8 @@ fun NotebookCoverThumbnail(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        baseColor.copy(alpha = 0.92f),
-                        baseColor.copy(alpha = 0.68f),
+                        baseColor.copy(alpha = NotebookCoverDefaults.GRADIENT_TOP_ALPHA),
+                        baseColor.copy(alpha = NotebookCoverDefaults.GRADIENT_BOTTOM_ALPHA),
                     ),
                 ),
             ),
@@ -99,7 +100,7 @@ fun NotebookCoverThumbnail(
             Icon(
                 imageVector = Icons.Rounded.AutoStories,
                 contentDescription = contentDescription,
-                tint = Color.White.copy(alpha = 0.92f),
+                tint = Color.White.copy(alpha = NotebookCoverDefaults.ICON_TINT_ALPHA),
                 modifier = Modifier.size(iconSize),
             )
         }

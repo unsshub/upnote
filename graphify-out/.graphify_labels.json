@@ -1,12 +1,10 @@
 {
-  "2": "Theme & Markdown Visuals",
   "4": "UI Primitives & Status Badges",
   "7": "Architecture & Replica Specs",
   "13": "Editor Formatting Actions",
   "21": "Note Filter Scopes",
   "24": "Default Heading Preferences",
   "28": "App Theme Mode Selection",
-  "30": "ViewModel Factory Wiring",
   "31": "Gradle Wrapper Script",
   "33": "Agent Workflow Guidelines",
   "35": "Root Gradle Build Script",

@@ -12,6 +12,11 @@ import com.personal.notes.ui.state.NotesAppViewModel
 import com.personal.notes.ui.theme.FolioNotesTheme
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        (application as? NotesApplication)?.syncCoordinator?.onAppForegrounded()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

@@ -299,4 +299,20 @@ class SyncEngineTest {
         assertEquals(4, desktopStore.reminders.size)
         assertEquals(27L, desktopStore.lastChangeSeq)
     }
+
+    @Test
+    fun realtimeListener_buildsValidWsUrlJoinPayloadAndParsesChangeSignals() {
+        val ws = SupabaseRealtimeListener.buildRealtimeWsUrl("https://demo.supabase.co/", "anon-key")
+        assertEquals("wss://demo.supabase.co/realtime/v1/websocket?apikey=anon-key&vsn=1.0.0", ws)
+
+        val join = SupabaseRealtimeListener.buildJoinPayload("jwt-token-123", "1")
+        assertTrue(join.contains("realtime:public:sync_change_log"))
+        assertTrue(join.contains("sync_change_log"))
+        assertTrue(join.contains("jwt-token-123"))
+
+        val changeMsg = """{"topic":"realtime:public:sync_change_log","event":"postgres_changes","payload":{"data":{"table":"sync_change_log","type":"INSERT"}},"ref":null}"""
+        val heartbeatReply = """{"topic":"phoenix","event":"phx_reply","payload":{"status":"ok"},"ref":"2"}"""
+        assertTrue(SupabaseRealtimeListener.isChangeNotification(changeMsg))
+        assertFalse(SupabaseRealtimeListener.isChangeNotification(heartbeatReply))
+    }
 }

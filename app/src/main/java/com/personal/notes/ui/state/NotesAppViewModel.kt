@@ -46,8 +46,8 @@ class NotesAppViewModel(
     private val _selectedNoteIds = MutableStateFlow<Set<String>>(emptySet())
     val selectedNoteIds: StateFlow<Set<String>> = _selectedNoteIds.asStateFlow()
 
-    private val _isSyncing = MutableStateFlow(false)
-    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+    val isSyncing: StateFlow<Boolean> = repository.isSyncing
+    val lastSyncError: StateFlow<String?> = repository.lastSyncError
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -270,9 +270,7 @@ class NotesAppViewModel(
 
     fun triggerSync() {
         viewModelScope.launch {
-            _isSyncing.value = true
             val res = repository.runSync()
-            _isSyncing.value = false
             _snackbarMessage.value = res.error ?: buildString {
                 append("Synced (${res.pushedCount} pushed, ${res.pulledCount} pulled")
                 if (res.conflictsCount > 0) append(", ${res.conflictsCount} conflict copies kept")
@@ -283,13 +281,11 @@ class NotesAppViewModel(
 
     fun signIn(email: String, password: String = "", onComplete: (String?) -> Unit) {
         viewModelScope.launch {
-            _isSyncing.value = true
             val res = if (password.isNotBlank()) {
                 repository.signInWithSupabase(email.trim(), password)
             } else {
                 repository.signInAndSync(email.trim())
             }
-            _isSyncing.value = false
             onComplete(res.error)
         }
     }

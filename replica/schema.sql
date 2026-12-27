@@ -807,5 +807,51 @@ $$;
 --   using (bucket_id = 'folio-media' and (storage.foldername(name))[1] = auth.uid()::text)
 --   with check (bucket_id = 'folio-media' and (storage.foldername(name))[1] = auth.uid()::text);
 
--- Enable Supabase Realtime on reminders for ~2-5s phone -> PC delivery:
--- alter publication supabase_realtime add table reminders;
+-- Enable Supabase Realtime on sync_change_log so open Android & Desktop apps
+-- receive instant push signals for notes, notebooks, covers, tags, and reminders:
+-- alter publication supabase_realtime add table public.sync_change_log;
+
+-- ---------------------------------------------------------------------------
+-- 15. Role Grants (required for security invoker RPCs + RLS on Postgres 15+)
+-- ---------------------------------------------------------------------------
+grant usage on schema public to authenticated;
+
+grant select, insert, update, delete on table
+  public.profiles,
+  public.notebooks,
+  public.notes,
+  public.note_notebooks,
+  public.tags,
+  public.note_tags,
+  public.note_links,
+  public.reminders,
+  public.attachments,
+  public.user_preferences,
+  public.sync_change_log,
+  public.sync_applied_mutations
+to authenticated;
+
+grant usage, select on sequence public.sync_change_log_seq_seq to authenticated;
+
+revoke all on table
+  public.profiles,
+  public.notebooks,
+  public.notes,
+  public.note_notebooks,
+  public.tags,
+  public.note_tags,
+  public.note_links,
+  public.reminders,
+  public.attachments,
+  public.user_preferences,
+  public.sync_change_log,
+  public.sync_applied_mutations
+from anon;
+
+grant execute on function
+  public.push_notebook(uuid, uuid, integer, uuid, text, text, text, text, integer, boolean, timestamptz),
+  public.push_note(uuid, uuid, integer, text, text, text, boolean, boolean, boolean, boolean, timestamptz, boolean, timestamptz, uuid[]),
+  public.push_tag(uuid, uuid, integer, text, boolean, boolean, timestamptz),
+  public.push_reminder(uuid, uuid, integer, uuid, text, timestamptz, boolean, timestamptz, timestamptz, timestamptz, boolean, timestamptz),
+  public.pull_changes(bigint, integer)
+to authenticated;

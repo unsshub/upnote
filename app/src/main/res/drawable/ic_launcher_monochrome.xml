@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Single-color monochrome layer: 2.5u gutter keeps bookmark stem and angled page folds distinct -->
+    <!-- top page -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M52.5,29H73L67,42H52.5Z" />
+    <!-- middle page -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M52.5,48H67L61,60H52.5Z" />
+    <!-- bookmark stem -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M37,33a4,4 0 0,1 4,-4H50V79L43.5,73L37,79Z" />
+</vector>

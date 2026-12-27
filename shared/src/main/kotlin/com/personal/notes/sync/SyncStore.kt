@@ -49,6 +49,10 @@ interface SyncStore {
      */
     suspend fun remapTagToCanonical(oldTagId: String, canonicalTag: SyncTagRecord)
 
+    suspend fun getLocalNotebookCoverPath(notebookId: String): String? = null
+    suspend fun setLocalNotebookCoverPath(notebookId: String, localPath: String?) {}
+    suspend fun saveDownloadedNotebookCover(notebookId: String, remotePath: String, bytes: ByteArray): String? = null
+
     suspend fun <T> runInTransaction(block: suspend () -> T): T
 }
 
@@ -62,4 +66,7 @@ interface SyncRemoteBackend {
     suspend fun pushTag(tag: SyncTagRecord, mutationId: String): PushResult<SyncTagRecord>
     suspend fun pushReminder(reminder: SyncReminderRecord, mutationId: String): PushResult<SyncReminderRecord>
     suspend fun pullChanges(sinceSeq: Long, pageLimit: Int = 200): PullChangesPage
+
+    suspend fun uploadCover(remotePath: String, bytes: ByteArray, contentType: String): Boolean = false
+    suspend fun downloadCover(remotePath: String): ByteArray? = null
 }

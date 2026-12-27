@@ -1,5 +1,6 @@
 package com.personal.notes.sync
 
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -38,6 +39,9 @@ class SyncEngine(
                 bootstrapPerformed = true
             }
 
+            // 1.5 Upload any existing or newly selected local notebook cover images
+            uploadPendingNotebookCovers(userId)
+
             // 2. Push pending local changes (idempotent)
             val pushStats = pushAllPending(userId)
             pushed += pushStats.pushed
@@ -47,6 +51,9 @@ class SyncEngine(
             val pullStats = pullAllPages(userId)
             pulled += pullStats.pulled
             conflicts += pullStats.conflicts
+
+            // 3.5 Download & cache any missing remote notebook covers for offline viewing
+            downloadMissingNotebookCovers()
 
             // 4. If conflict resolution created new copies or merged rows, push them right away
             if (conflicts > 0 || hasAnyPending()) {
@@ -81,6 +88,57 @@ class SyncEngine(
             store.getPendingNotes().isNotEmpty() ||
             store.getPendingTags().isNotEmpty() ||
             store.getPendingReminders().isNotEmpty()
+    }
+
+    private suspend fun uploadPendingNotebookCovers(userId: String) {
+        val activeNotebooks = store.getAllNotebooks().filter { !it.isDeleted }
+        for (nb in activeNotebooks) {
+            if (!nb.coverImageRemotePath.isNullOrBlank()) continue
+            val localPath = store.getLocalNotebookCoverPath(nb.id) ?: continue
+            val file = File(localPath)
+            if (!file.exists() || !file.isFile) continue
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+            if (bytes.isEmpty()) continue
+            val remotePath = CoverStoragePaths.remoteCoverPath(userId, nb.id, bytes, file.name)
+            val (_, mime) = CoverStoragePaths.detectImageExtensionAndMime(file.name, bytes)
+            val uploaded = runCatching { remote.uploadCover(remotePath, bytes, mime) }.getOrDefault(false)
+            if (uploaded) {
+                store.upsertNotebookFromSync(
+                    nb.copy(
+                        userId = userId,
+                        coverImageRemotePath = remotePath,
+                        isPending = true,
+                        clientMutationId = UUID.randomUUID().toString(),
+                        updatedAtEpochMs = nowProvider(),
+                    ),
+                    markPending = true,
+                )
+            }
+        }
+    }
+
+    private suspend fun downloadMissingNotebookCovers() {
+        val activeNotebooks = store.getAllNotebooks().filter { !it.isDeleted }
+        for (nb in activeNotebooks) {
+            val remotePath = nb.coverImageRemotePath?.takeIf { it.isNotBlank() } ?: continue
+            val localPath = store.getLocalNotebookCoverPath(nb.id)
+            val expectedCacheName = CoverStoragePaths.cacheFileName(remotePath)
+            val alreadyCached = if (!localPath.isNullOrBlank()) {
+                val f = File(localPath)
+                f.exists() && f.isFile && (
+                    f.name == expectedCacheName ||
+                        runCatching { remotePath.contains("_${CoverStoragePaths.sha256Short(f.readBytes())}.") }.getOrDefault(false)
+                    )
+            } else false
+            if (alreadyCached) continue
+
+            val bytes = runCatching { remote.downloadCover(remotePath) }.getOrNull() ?: continue
+            if (bytes.isEmpty()) continue
+            val savedPath = store.saveDownloadedNotebookCover(nb.id, remotePath, bytes)
+            if (!savedPath.isNullOrBlank()) {
+                store.setLocalNotebookCoverPath(nb.id, savedPath)
+            }
+        }
     }
 
     private data class PushStats(val pushed: Int, val conflicts: Int)

@@ -73,6 +73,7 @@ fun SettingsHomeScreen(
 ) {
     val prefs by appViewModel.preferences.collectAsState()
     val isSyncing by appViewModel.isSyncing.collectAsState()
+    val lastSyncError by appViewModel.lastSyncError.collectAsState()
     val unsyncedCount by appViewModel.unsyncedCount.collectAsState()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -159,6 +160,14 @@ fun SettingsHomeScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = ext.textMuted,
                     )
+                    if (lastSyncError != null) {
+                        Spacer(Modifier.height(NoteSpacing.xs))
+                        Text(
+                            text = "Sync error: $lastSyncError",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     Spacer(Modifier.height(NoteSpacing.md))
                     Row(horizontalArrangement = Arrangement.spacedBy(NoteSpacing.sm)) {
                         if (prefs.signedInEmail == null) {

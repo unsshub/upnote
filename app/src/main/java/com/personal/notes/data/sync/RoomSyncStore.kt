@@ -10,17 +10,20 @@ import com.personal.notes.data.model.ReminderEntity
 import com.personal.notes.data.model.SyncStatus
 import com.personal.notes.data.model.TagEntity
 import com.personal.notes.data.prefs.PreferencesRepository
+import com.personal.notes.sync.CoverStoragePaths
 import com.personal.notes.sync.SyncNoteRecord
 import com.personal.notes.sync.SyncNotebookRecord
 import com.personal.notes.sync.SyncReminderRecord
 import com.personal.notes.sync.SyncStore
 import com.personal.notes.sync.SyncTagRecord
+import java.io.File
 
 class RoomSyncStore(
     private val database: NotesDatabase?,
     private val dao: NotesDao,
     private val prefs: PreferencesRepository,
     private val onNoteApplied: suspend (NoteEntity) -> Unit = {},
+    private val coversDir: File? = null,
 ) : SyncStore {
 
     override suspend fun getBootstrapDone(): Boolean = prefs.getRealSyncBootstrapDone()
@@ -79,7 +82,17 @@ class RoomSyncStore(
         dao.saveReminderMutationId(id, mutationId)
 
     override suspend fun upsertNotebookFromSync(record: SyncNotebookRecord, markPending: Boolean) {
-        val existingLocalPath = dao.getNotebookById(record.id)?.coverImagePath
+        val existing = dao.getNotebookById(record.id)
+        // If another device removed a previously-synced cover, clear the DB link without deleting local files.
+        val resolvedLocalCoverPath = if (
+            record.coverImageRemotePath == null &&
+            existing?.coverImageRemotePath != null &&
+            !markPending
+        ) {
+            null
+        } else {
+            existing?.coverImagePath
+        }
         dao.upsertNotebook(
             NotebookEntity(
                 id = record.id,
@@ -87,7 +100,7 @@ class RoomSyncStore(
                 parentId = record.parentId,
                 name = record.name,
                 coverColor = record.coverColor,
-                coverImagePath = existingLocalPath,
+                coverImagePath = resolvedLocalCoverPath,
                 coverImageRemotePath = record.coverImageRemotePath,
                 icon = record.icon,
                 sortOrder = record.sortOrder,
@@ -190,6 +203,29 @@ class RoomSyncStore(
         affectedNoteIds.forEach { nId ->
             dao.insertNoteTag(NoteTagCrossRef(noteId = nId, tagId = canonicalTag.id))
         }
+    }
+
+    override suspend fun getLocalNotebookCoverPath(notebookId: String): String? =
+        dao.getNotebookById(notebookId)?.coverImagePath
+
+    override suspend fun setLocalNotebookCoverPath(notebookId: String, localPath: String?) {
+        val existing = dao.getNotebookById(notebookId) ?: return
+        if (existing.coverImagePath == localPath) return
+        dao.upsertNotebook(existing.copy(coverImagePath = localPath))
+    }
+
+    override suspend fun saveDownloadedNotebookCover(
+        notebookId: String,
+        remotePath: String,
+        bytes: ByteArray,
+    ): String? {
+        val dir = coversDir ?: return null
+        dir.mkdirs()
+        val dest = File(dir, CoverStoragePaths.cacheFileName(remotePath))
+        if (!dest.exists()) {
+            dest.writeBytes(bytes)
+        }
+        return dest.absolutePath
     }
 
     override suspend fun <T> runInTransaction(block: suspend () -> T): T {

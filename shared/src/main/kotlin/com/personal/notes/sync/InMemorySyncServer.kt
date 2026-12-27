@@ -25,6 +25,10 @@ class InMemorySyncServer : SyncRemoteBackend {
     val noteNotebooks = linkedMapOf<String, MutableSet<String>>() // noteId -> notebookIds
     val tags = linkedMapOf<String, SyncTagRecord>()
     val reminders = linkedMapOf<String, SyncReminderRecord>()
+    val storageObjects = linkedMapOf<String, Pair<String, ByteArray>>() // remotePath -> (contentType, bytes)
+
+    /** Optional userId for simulating Supabase Storage RLS folder isolation (`{userId}/...`). */
+    var currentStorageUserId: String? = null
 
     /** If true, the next push commits on the server and then throws IOException to simulate a lost response. */
     var dropNextResponseAfterCommit: Boolean = false
@@ -192,5 +196,24 @@ class InMemorySyncServer : SyncRemoteBackend {
             tags = tagIds.mapNotNull { tags[it] },
             reminders = remIds.mapNotNull { reminders[it] },
         )
+    }
+
+    override suspend fun uploadCover(remotePath: String, bytes: ByteArray, contentType: String): Boolean = lock.withLock {
+        val clean = remotePath.trimStart('/')
+        val activeUser = currentStorageUserId
+        if (activeUser != null && !clean.startsWith("$activeUser/")) {
+            throw IOException("Storage RLS denied upload to $clean for user $activeUser")
+        }
+        storageObjects[clean] = contentType to bytes.copyOf()
+        true
+    }
+
+    override suspend fun downloadCover(remotePath: String): ByteArray? = lock.withLock {
+        val clean = remotePath.trimStart('/')
+        val activeUser = currentStorageUserId
+        if (activeUser != null && !clean.startsWith("$activeUser/")) {
+            throw IOException("Storage RLS denied download of $clean for user $activeUser")
+        }
+        storageObjects[clean]?.second?.copyOf()
     }
 }

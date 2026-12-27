@@ -189,6 +189,63 @@ class SupabaseHttpSyncBackend(
         )
     }
 
+    override suspend fun uploadCover(
+        remotePath: String,
+        bytes: ByteArray,
+        contentType: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val session = sessionProvider() ?: throw IllegalStateException("Not signed in to Supabase")
+        val cleanPath = remotePath.trimStart('/')
+        val conn = (URL("$baseUrl/storage/v1/object/${CoverStoragePaths.BUCKET_NAME}/$cleanPath").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            doOutput = true
+            setRequestProperty("apikey", supabaseAnonKey)
+            setRequestProperty("Authorization", "Bearer ${session.accessToken}")
+            setRequestProperty("Content-Type", contentType)
+            setRequestProperty("x-upsert", "true")
+        }
+        try {
+            conn.outputStream.use { it.write(bytes) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.use { it.readBytes() }
+                true
+            } else {
+                val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw IOException("Supabase Storage upload HTTP $code: $err")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    override suspend fun downloadCover(remotePath: String): ByteArray? = withContext(Dispatchers.IO) {
+        val session = sessionProvider() ?: throw IllegalStateException("Not signed in to Supabase")
+        val cleanPath = remotePath.trimStart('/')
+        val conn = (URL("$baseUrl/storage/v1/object/${CoverStoragePaths.BUCKET_NAME}/$cleanPath").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("apikey", supabaseAnonKey)
+            setRequestProperty("Authorization", "Bearer ${session.accessToken}")
+        }
+        try {
+            val code = conn.responseCode
+            when {
+                code in 200..299 -> conn.inputStream.use { it.readBytes() }
+                code == 404 -> null
+                else -> {
+                    val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    throw IOException("Supabase Storage download HTTP $code: $err")
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private suspend fun callRpc(rpcName: String, payload: JsonObject): JsonElement {
         val session = sessionProvider() ?: throw IllegalStateException("Not signed in to Supabase")
         val raw = postJson(
