@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.work.Configuration
 import com.personal.notes.data.db.NotesDatabase
 import com.personal.notes.data.prefs.PreferencesRepository
+import com.personal.notes.data.reminders.ReminderAlarmScheduler
 import com.personal.notes.data.repository.NotesRepository
 import com.personal.notes.data.sync.SyncWorker
 import com.personal.notes.sync.SupabaseHttpSyncBackend
@@ -41,6 +42,9 @@ class NotesApplication : Application(), Configuration.Provider {
         )
         appScope.launch {
             repository.seedInitialDataIfEmpty()
+            runCatching {
+                ReminderAlarmScheduler.rescheduleAll(this@NotesApplication, repository.getActiveRemindersOnce())
+            }
         }
         runCatching { SyncWorker.schedulePeriodic(this) }
     }

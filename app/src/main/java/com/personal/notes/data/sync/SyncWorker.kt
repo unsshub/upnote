@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.personal.notes.NotesApplication
+import com.personal.notes.data.reminders.ReminderAlarmScheduler
 import java.util.concurrent.TimeUnit
 
 class SyncWorker(
@@ -21,6 +22,11 @@ class SyncWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? NotesApplication ?: return Result.failure()
         val syncResult = app.repository.runSync()
+        if (syncResult.error == null) {
+            runCatching {
+                ReminderAlarmScheduler.rescheduleAll(applicationContext, app.repository.getActiveRemindersOnce())
+            }
+        }
         return if (syncResult.error == null) Result.success() else Result.retry()
     }
 
