@@ -26,13 +26,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,7 +78,9 @@ import androidx.compose.ui.unit.sp
 import com.personal.notes.data.model.CompletedTodoStyle
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.parser.MarkdownParser
+import com.personal.notes.data.reminders.ReminderAlarmScheduler
 import com.personal.notes.data.repository.NotesRepository
+import com.personal.notes.data.sync.SyncWorker
 import com.personal.notes.ui.components.EditorFormattingToolbar
 import com.personal.notes.ui.components.FormatAction
 import com.personal.notes.ui.components.HighlightSwatch
@@ -105,6 +110,7 @@ fun NoteEditorScreen(
 
     val note by repository.observeNoteById(noteId).collectAsState(initial = null)
     val backlinks by repository.observeBacklinks(noteId).collectAsState(initial = emptyList())
+    val noteReminders by repository.observeRemindersForNote(noteId).collectAsState(initial = emptyList())
     val prefs by appViewModel.preferences.collectAsState()
 
     var initialized by remember(noteId) { mutableStateOf(false) }
@@ -117,6 +123,7 @@ fun NoteEditorScreen(
     var isFocusMode by remember { mutableStateOf(false) }
     var showActionsSheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
+    var showRemindersSheet by remember { mutableStateOf(false) }
     var showNotebookPicker by remember { mutableStateOf(false) }
     var showHighlightPicker by remember { mutableStateOf(false) }
 
@@ -296,6 +303,13 @@ fun NoteEditorScreen(
                             enabled = redoStack.isNotEmpty(),
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo")
+                        }
+                        IconButton(onClick = { showRemindersSheet = true }) {
+                            Icon(
+                                Icons.Rounded.Notifications,
+                                contentDescription = "Note reminders",
+                                tint = if (noteReminders.any { !it.isCompleted }) cs.primary else cs.onBackground,
+                            )
                         }
                         IconButton(onClick = { showInfoSheet = true }) {
                             Icon(Icons.Rounded.Info, contentDescription = "Note info and table of contents")
@@ -750,6 +764,105 @@ fun NoteEditorScreen(
             appViewModel = appViewModel,
             onDismiss = { showNotebookPicker = false },
         )
+    }
+
+    if (showRemindersSheet) {
+        var reminderTitle by remember(noteId) { mutableStateOf(title.ifBlank { "Note reminder" }) }
+        ModalBottomSheet(onDismissRequest = { showRemindersSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = NoteSpacing.xl, vertical = NoteSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(NoteSpacing.sm),
+            ) {
+                Text("Reminders", style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(
+                    value = reminderTitle,
+                    onValueChange = { reminderTitle = it },
+                    label = { Text("Reminder title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(NoteSpacing.sm)) {
+                    listOf(
+                        "+15 min" to 15 * 60_000L,
+                        "+1 hour" to 60 * 60_000L,
+                        "+1 day" to 24 * 60 * 60_000L,
+                    ).forEach { (label, offsetMs) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                scope.launch {
+                                    val triggerAt = System.currentTimeMillis() + offsetMs
+                                    val saved = repository.createOrUpdateReminder(
+                                        noteId = noteId,
+                                        title = reminderTitle.ifBlank { title.ifBlank { "Reminder" } },
+                                        triggerAt = triggerAt,
+                                    )
+                                    ReminderAlarmScheduler.schedule(context, saved)
+                                    runCatching { SyncWorker.enqueueImmediate(context) }
+                                    snackbarHostState.showSnackbar("Reminder set ($label)")
+                                }
+                            },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                if (noteReminders.isEmpty()) {
+                    Text(
+                        text = "No reminders on this note yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ext.textMuted,
+                    )
+                } else {
+                    HorizontalDivider(color = ext.border)
+                    noteReminders.forEach { rem ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Checkbox(
+                                checked = rem.isCompleted,
+                                onCheckedChange = { checked ->
+                                    scope.launch {
+                                        val updated = repository.setReminderCompleted(rem.id, checked)
+                                        if (checked) {
+                                            ReminderAlarmScheduler.cancel(context, rem.id)
+                                        } else if (updated != null) {
+                                            ReminderAlarmScheduler.schedule(context, updated)
+                                        }
+                                        runCatching { SyncWorker.enqueueImmediate(context) }
+                                    }
+                                },
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = rem.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        textDecoration = if (rem.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                                    ),
+                                )
+                                Text(
+                                    text = formatShortTimestamp(rem.triggerAt),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textMuted,
+                                )
+                            }
+                            IconButton(onClick = {
+                                scope.launch {
+                                    repository.deleteReminder(rem.id)
+                                    ReminderAlarmScheduler.cancel(context, rem.id)
+                                    runCatching { SyncWorker.enqueueImmediate(context) }
+                                }
+                            }) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete reminder")
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(NoteSpacing.xl))
+            }
+        }
     }
 }
 
