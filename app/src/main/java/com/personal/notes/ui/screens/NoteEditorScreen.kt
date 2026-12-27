@@ -250,6 +250,7 @@ fun NoteEditorScreen(
                                     keyboardController?.hide()
                                     scope.launch {
                                         repository.saveNoteContent(noteId, title, bodyValue.text)
+                                        onNavigateBack()
                                     }
                                 },
                             ) {

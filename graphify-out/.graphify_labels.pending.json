@@ -1,0 +1,18 @@
+{
+  "1": "SettingsScreens.kt",
+  "5": "NoteCardItem",
+  "9": "UserPreferences",
+  "10": "NoteListLayout",
+  "11": "MainAppShell",
+  "16": "AuthScreen",
+  "17": "DrawerContent.kt",
+  "23": "NotebookThumbnail.kt",
+  "26": "MarkdownVisualTransformation.kt",
+  "27": "NotesAppViewModel",
+  "32": "NoteListScreen.kt",
+  "39": "NoteEditorScreen.kt",
+  "40": "NotebookAndTagDialogs.kt",
+  "41": "NoteListScreen",
+  "42": "DrawerContent",
+  "43": "Routes"
+}
