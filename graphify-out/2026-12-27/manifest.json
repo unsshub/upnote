@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/personal/notes/ui/screens/NoteEditorScreen.kt": {
-    "mtime": 1798309577.3491905,
-    "seen": 1798309605.7120326,
-    "ast_hash": "e806b62e24de9db1f9d4c8dee2466eff",
+    "mtime": 1798388959.158033,
+    "seen": 1798388996.1305552,
+    "ast_hash": "a67fafec9e0615b7e28f684b6c750f54",
     "semantic_hash": ""
   },
   "app/src/main/java/com/personal/notes/ui/screens/NoteListScreen.kt": {
@@ -180,10 +180,10 @@
     "semantic_hash": "e100a945842b9c6afa2483eb84cba0ea"
   },
   "AGENTS.md": {
-    "mtime": 1798308220.5271614,
-    "seen": 1798308495.6967533,
-    "ast_hash": "cce1c4f7fbca0345e901f19048e08041",
-    "semantic_hash": "cce1c4f7fbca0345e901f19048e08041"
+    "mtime": 1798309976.3673522,
+    "seen": 1798388996.1305776,
+    "ast_hash": "7afa319690bff4cf275c1de679a4b1d0",
+    "semantic_hash": ""
   },
   "replica/architecture.md": {
     "mtime": 1798304925.1156898,
@@ -255,6 +255,12 @@
     "mtime": 1798309317.22,
     "seen": 1798309605.7120693,
     "ast_hash": "0c5c7c867790c1e80481c52083814c35",
+    "semantic_hash": ""
+  },
+  "HANDOFF.md": {
+    "mtime": 1798388970.0350049,
+    "seen": 1798388996.1305792,
+    "ast_hash": "f2d0e30b31e1273557caa12e6680e0e1",
     "semantic_hash": ""
   }
 }

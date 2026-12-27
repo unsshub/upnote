@@ -52,7 +52,7 @@ Folio Notes (`com.personal.notes`) is an offline-first, clean-room Android-nativ
 ## 4. FEATURES AND STATUS
 - **Offline note CRUD & auto-save:** Working (`NotesRepository.createNote`/`saveNoteContent`, `NoteEditorScreen`).
 - **Live Markdown styling & formatting toolbar:** Working (`MarkdownVisualTransformation`, `EditorFormattingToolbar`, 4-color highlight swatch bar, undo/redo, Focus Mode, Typewriter Mode, Copy/Paste Markdown).
-- **Interactive 1-tap checklists:** Working (`MarkdownParser.extractChecklistItems`/`toggleChecklistLine`/`toggleOrInsertChecklistAtCursor`, Tasks card in `NoteEditorScreen`).
+- **Interactive 1-tap checklists:** Working (`MarkdownParser.extractChecklistItems`/`toggleChecklistLine`/`toggleOrInsertChecklistAtCursor`, Tasks card in `NoteEditorScreen` with `Show more` / `Show less` toggle for full multi-line task content).
 - **Editor `Done` button:** Working (`NoteEditorScreen.kt`) — saves, clears focus, hides keyboard, and exits the note via `onNavigateBack()`.
 - **Nested notebooks & cycle prevention:** Working (`NotesRepository.createOrUpdateNotebook`, `MarkdownParser.wouldCreateNotebookCycle`/`buildNotebookTree`, `DrawerContent`, `NotebookPickerSheet`).
 - **Notebook cover thumbnails:** Working — 2-column `NotebooksGridScreen`, 28dp sidebar thumbnails in `DrawerContent`, and gallery photo picker + 5 accent colors in `CreateOrEditNotebookDialog` (richer thumbnail customization cancelled by user).
@@ -118,6 +118,7 @@ All stored in DataStore `folio_preferences` (`PreferencesRepository.kt`), read v
 5. `graphify update .` -> Expect clean incremental graph rebuild after code edits.
 
 ## 11. CHANGELOG
+- `2026-12-27`: Added `Show more` / `Show less` toggle to the Tasks card in `NoteEditorScreen.kt` so overflowing checklist items can expand to show full multi-line content.
 - `2026-12-27`: Fixed editor `Done` button in `NoteEditorScreen.kt` to save, hide the keyboard, and exit the note via `onNavigateBack()`. Cancelled richer notebook thumbnail customization per user request.
 - `2026-12-26` (`43ca9eb`): Added `NotebooksGridScreen`, 28dp sidebar notebook thumbnails, gallery cover photo picker (`MIGRATION_1_2`), and editor `Done` button + keyboard-hide chevron.
 - `2026-12-26` (`427061c`): Closed 3 editor must-have gaps (`MarkdownVisualTransformation`, 1-tap Tasks checklist strip, 4-color highlight swatch bar, Paste from Markdown); parity rose to 89.0/100.

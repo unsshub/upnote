@@ -460,6 +460,8 @@ fun NoteEditorScreen(
                 val checklistItems = remember(bodyValue.text) {
                     MarkdownParser.extractChecklistItems(bodyValue.text)
                 }
+                var tasksExpanded by remember(noteId) { mutableStateOf(false) }
+                var anyTaskOverflows by remember(noteId, checklistItems) { mutableStateOf(false) }
                 if (checklistItems.isNotEmpty() && !isFocusMode) {
                     val doneCount = checklistItems.count { it.checked }
                     Surface(
@@ -470,14 +472,30 @@ fun NoteEditorScreen(
                             .padding(bottom = NoteSpacing.md),
                     ) {
                         Column(modifier = Modifier.padding(NoteSpacing.md)) {
-                            Text(
-                                text = "Tasks ($doneCount/${checklistItems.size})",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = ext.textMuted,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Tasks ($doneCount/${checklistItems.size})",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = ext.textMuted,
+                                )
+                                if (anyTaskOverflows || tasksExpanded) {
+                                    Text(
+                                        text = if (tasksExpanded) "Show less" else "Show more",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = cs.primary,
+                                        modifier = Modifier
+                                            .clickable { tasksExpanded = !tasksExpanded }
+                                            .padding(horizontal = NoteSpacing.xs, vertical = 2.dp),
+                                    )
+                                }
+                            }
                             checklistItems.forEach { item ->
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = if (tasksExpanded) Alignment.Top else Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
@@ -502,8 +520,19 @@ fun NoteEditorScreen(
                                         text = item.text.ifBlank { "(empty task)" },
                                         style = MaterialTheme.typography.bodyMedium.copy(textDecoration = todoDecoration),
                                         color = todoColor,
-                                        maxLines = 1,
+                                        maxLines = if (tasksExpanded) Int.MAX_VALUE else 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        onTextLayout = { result ->
+                                            if (!tasksExpanded && result.hasVisualOverflow) {
+                                                anyTaskOverflows = true
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(
+                                                if (tasksExpanded) Modifier.padding(top = 12.dp, bottom = 8.dp)
+                                                else Modifier,
+                                            ),
                                     )
                                 }
                             }
