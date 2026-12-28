@@ -177,9 +177,9 @@ class Milestone1SyncAndMigrationTest {
         rawDb.execSQL("INSERT INTO note_notebooks VALUES (?, ?, 1000)", arrayOf(noteId, nbId))
         rawDb.close()
 
-        // Open with Room v3 + MIGRATION_2_3 (NO destructive fallback!)
+        // Open with Room v4 + MIGRATION_2_3 + MIGRATION_3_4 (NO destructive fallback!)
         val migratedDb = Room.databaseBuilder(context, NotesDatabase::class.java, dbName)
-            .addMigrations(NotesDatabase.MIGRATION_1_2, NotesDatabase.MIGRATION_2_3)
+            .addMigrations(NotesDatabase.MIGRATION_1_2, NotesDatabase.MIGRATION_2_3, NotesDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
             .also { openDbs.add(it) }
@@ -188,10 +188,11 @@ class Milestone1SyncAndMigrationTest {
         val migratedNote = dao.getNoteById(noteId)
         val migratedNb = dao.getNotebookById(nbId)
 
-        assertNotNull("Existing note must survive v2->v3 migration", migratedNote)
+        assertNotNull("Existing note must survive v2->v4 migration", migratedNote)
         assertEquals("Pre-migration Note", migratedNote!!.title)
         assertEquals("Do not lose this!", migratedNote.contentMarkdown)
         assertEquals(0, migratedNote.baseVersion)
+        assertFalse(migratedNote.isDone)
         assertNotNull("Existing notebook must survive v2->v3 migration", migratedNb)
         assertEquals("/data/cover.jpg", migratedNb!!.coverImagePath)
         assertEquals(listOf(nbId), dao.getNotebookIdsForNote(noteId))

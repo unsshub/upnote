@@ -36,9 +36,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.personal.notes.data.model.AttachmentEntity
 import com.personal.notes.data.model.NoteListLayout
 import com.personal.notes.ui.components.EmptyStateView
+import com.personal.notes.ui.components.FullSizeImageLightboxDialog
 import com.personal.notes.ui.components.NoteCardItem
+import com.personal.notes.ui.components.NoteTrashedUndoBar
 import com.personal.notes.ui.state.NotesAppViewModel
 import com.personal.notes.ui.theme.LocalNoteColors
 import com.personal.notes.ui.theme.NoteSpacing
@@ -156,16 +160,49 @@ fun SearchScreen(
                     modifier = Modifier.padding(horizontal = NoteSpacing.lg, vertical = NoteSpacing.xs),
                 )
                 Spacer(Modifier.height(NoteSpacing.xs))
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(results, key = { it.id }) { note ->
-                        NoteCardItem(
-                            note = note,
-                            layout = NoteListLayout.LIST,
-                            isSelected = false,
-                            onClick = { onOpenNote(note.id) },
-                            onLongClick = {},
+                val allAttachmentsById by appViewModel.allAttachmentsById.collectAsState()
+                val prefs by appViewModel.preferences.collectAsState()
+                val pendingTrashedNoteUndo by appViewModel.pendingTrashedNoteUndo.collectAsState()
+                val context = LocalContext.current
+                var viewingAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
+                androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(results, key = { it.id }) { note ->
+                            NoteCardItem(
+                                note = note,
+                                layout = NoteListLayout.LIST,
+                                isSelected = false,
+                                attachmentsById = allAttachmentsById,
+                                onTapAttachment = { viewingAttachment = it },
+                                largeImages = prefs.largeImages,
+                                onToggleDone = { appViewModel.toggleNoteDone(note.id, context) },
+                                onTrashNote = { appViewModel.trashNoteWithUndo(note.id, context) },
+                                onClick = { onOpenNote(note.id) },
+                                onLongClick = {},
+                            )
+                        }
+                    }
+                    pendingTrashedNoteUndo?.let { trashedNote ->
+                        NoteTrashedUndoBar(
+                            noteTitle = trashedNote.title,
+                            onUndo = { appViewModel.undoTrashNote(context) },
+                            onDismiss = { appViewModel.dismissTrashUndo() },
+                            modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     }
+                }
+                viewingAttachment?.let { att ->
+                    FullSizeImageLightboxDialog(
+                        attachment = att,
+                        uploadState = if (att.syncStatus == com.personal.notes.data.model.SyncStatus.SYNCED) "SYNCED" else "PENDING",
+                        uploadError = null,
+                        onDismiss = { viewingAttachment = null },
+                        onRetryUpload = { viewingAttachment = null },
+                        onRemoveFromTask = {
+                            viewingAttachment = null
+                            att.noteId?.let(onOpenNote)
+                        },
+                    )
                 }
             }
         }

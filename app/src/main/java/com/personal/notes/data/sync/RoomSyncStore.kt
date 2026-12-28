@@ -3,6 +3,7 @@ package com.personal.notes.data.sync
 import androidx.room.withTransaction
 import com.personal.notes.data.db.NotesDao
 import com.personal.notes.data.db.NotesDatabase
+import com.personal.notes.data.model.AttachmentEntity
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteTagCrossRef
 import com.personal.notes.data.model.NotebookEntity
@@ -11,6 +12,7 @@ import com.personal.notes.data.model.SyncStatus
 import com.personal.notes.data.model.TagEntity
 import com.personal.notes.data.prefs.PreferencesRepository
 import com.personal.notes.sync.CoverStoragePaths
+import com.personal.notes.sync.SyncAttachmentRecord
 import com.personal.notes.sync.SyncNoteRecord
 import com.personal.notes.sync.SyncNotebookRecord
 import com.personal.notes.sync.SyncReminderRecord
@@ -24,6 +26,8 @@ class RoomSyncStore(
     private val prefs: PreferencesRepository,
     private val onNoteApplied: suspend (NoteEntity) -> Unit = {},
     private val coversDir: File? = null,
+    private val attachmentsDir: File? = null,
+    private val onAttachmentUploadStateChanged: (String, String, String?) -> Unit = { _, _, _ -> },
 ) : SyncStore {
 
     override suspend fun getBootstrapDone(): Boolean = prefs.getRealSyncBootstrapDone()
@@ -37,6 +41,7 @@ class RoomSyncStore(
         dao.markAllNotesPendingForBootstrap(userId)
         dao.markAllTagsPendingForBootstrap(userId)
         dao.markAllRemindersPendingForBootstrap(userId)
+        dao.markAllAttachmentsPendingForBootstrap(userId)
     }
 
     override suspend fun getPendingNotebooks(): List<SyncNotebookRecord> =
@@ -130,6 +135,7 @@ class RoomSyncStore(
             isPinned = record.isPinned,
             isQuickAccess = record.isQuickAccess,
             hasTodos = record.hasTodos,
+            isDone = record.isDone,
             isTrashed = record.isTrashed,
             trashedAt = record.trashedAtEpochMs,
             isDeleted = record.isDeleted,
@@ -228,6 +234,62 @@ class RoomSyncStore(
         return dest.absolutePath
     }
 
+    override suspend fun getPendingAttachments(): List<SyncAttachmentRecord> =
+        dao.getPendingAttachments().map { it.toSyncRecord() }
+
+    override suspend fun getAllAttachments(): List<SyncAttachmentRecord> =
+        dao.getAllAttachmentsIncludingDeleted().map { it.toSyncRecord() }
+
+    override suspend fun getLocalAttachment(id: String): SyncAttachmentRecord? =
+        dao.getAttachmentById(id)?.toSyncRecord()
+
+    override suspend fun saveAttachmentMutationId(id: String, mutationId: String) =
+        dao.saveAttachmentMutationId(id, mutationId)
+
+    override suspend fun setAttachmentUploadState(id: String, state: String, error: String?) {
+        onAttachmentUploadStateChanged(id, state, error)
+    }
+
+    override suspend fun upsertAttachmentFromSync(record: SyncAttachmentRecord, markPending: Boolean) {
+        val existing = dao.getAttachmentById(record.id)
+        dao.upsertAttachment(
+            AttachmentEntity(
+                id = record.id,
+                userId = record.userId ?: existing?.userId,
+                noteId = record.noteId ?: existing?.noteId,
+                fileName = record.fileName,
+                mimeType = record.mimeType,
+                sizeBytes = record.sizeBytes,
+                sha256 = record.sha256,
+                localPath = record.localPath ?: existing?.localPath,
+                storagePath = record.storagePath ?: existing?.storagePath,
+                isDeleted = record.isDeleted,
+                deletedAt = record.deletedAtEpochMs,
+                syncStatus = if (markPending) SyncStatus.PENDING else SyncStatus.SYNCED,
+                version = record.version,
+                baseVersion = record.baseVersion,
+                clientMutationId = if (markPending) record.clientMutationId else null,
+                createdAt = record.createdAtEpochMs,
+                updatedAt = record.updatedAtEpochMs,
+            ),
+        )
+        onAttachmentUploadStateChanged(record.id, if (markPending) record.uploadState else "SYNCED", record.uploadError)
+    }
+
+    override suspend fun saveDownloadedAttachment(
+        attachmentId: String,
+        remotePath: String,
+        bytes: ByteArray,
+    ): String? {
+        val dir = attachmentsDir ?: coversDir?.parentFile?.resolve("attachments") ?: return null
+        dir.mkdirs()
+        val dest = File(dir, CoverStoragePaths.cacheFileName(remotePath))
+        if (!dest.exists()) {
+            dest.writeBytes(bytes)
+        }
+        return dest.absolutePath
+    }
+
     override suspend fun <T> runInTransaction(block: suspend () -> T): T {
         return if (database != null) {
             database.withTransaction { block() }
@@ -264,6 +326,7 @@ class RoomSyncStore(
         isPinned = isPinned,
         isQuickAccess = isQuickAccess,
         hasTodos = hasTodos,
+        isDone = isDone,
         isTrashed = isTrashed,
         trashedAtEpochMs = trashedAt,
         isDeleted = isDeleted,
@@ -301,6 +364,27 @@ class RoomSyncStore(
         firedAtAndroidEpochMs = firedAtAndroid,
         firedAtDesktopEpochMs = firedAtDesktop,
         snoozedUntilEpochMs = snoozedUntil,
+        isDeleted = isDeleted,
+        deletedAtEpochMs = deletedAt,
+        version = version,
+        baseVersion = baseVersion,
+        clientMutationId = clientMutationId,
+        isPending = syncStatus != SyncStatus.SYNCED,
+        createdAtEpochMs = createdAt,
+        updatedAtEpochMs = updatedAt,
+    )
+
+    private fun AttachmentEntity.toSyncRecord() = SyncAttachmentRecord(
+        id = id,
+        userId = userId,
+        noteId = noteId,
+        fileName = fileName,
+        mimeType = mimeType,
+        sizeBytes = sizeBytes,
+        sha256 = sha256,
+        storagePath = storagePath,
+        localPath = localPath,
+        uploadState = if (syncStatus == SyncStatus.SYNCED) "SYNCED" else "PENDING",
         isDeleted = isDeleted,
         deletedAtEpochMs = deletedAt,
         version = version,

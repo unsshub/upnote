@@ -13,6 +13,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
 import com.personal.notes.data.model.CompletedTodoStyle
+import com.personal.notes.sync.ChecklistEditorLogic
 import com.personal.notes.ui.theme.NoteExtendedColors
 
 /**
@@ -65,19 +66,39 @@ class MarkdownVisualTransformation(
                     trimmed.startsWith("> ") -> {
                         addStyle(SpanStyle(fontStyle = FontStyle.Italic, color = ext.textMuted), lineStart, lineEnd)
                     }
-                    trimmed.startsWith("- [x] ", ignoreCase = true) -> {
-                        val style = when (completedTodoStyle) {
-                            CompletedTodoStyle.STRIKETHROUGH -> SpanStyle(
-                                textDecoration = TextDecoration.LineThrough,
-                                color = ext.textMuted,
-                            )
-                            CompletedTodoStyle.DIMMED -> SpanStyle(color = ext.textMuted.copy(alpha = 0.65f))
-                            CompletedTodoStyle.NORMAL -> null
-                        }
-                        if (style != null) addStyle(style, lineStart, lineEnd)
-                    }
                 }
                 offset = lineEnd + 1
+            }
+
+            // 1b. Checklist prefix hiding (keeps OffsetMapping.Identity so real clickable checkboxes overlay cleanly)
+            val lines = raw.split('\n')
+            val lineEnds = IntArray(lines.size)
+            var endOffset = 0
+            for (i in lines.indices) {
+                endOffset += lines[i].length
+                lineEnds[i] = endOffset
+                endOffset += 1
+            }
+            ChecklistEditorLogic.findChecklistPrefixes(raw).forEach { span ->
+                addStyle(
+                    SpanStyle(color = Color.Transparent, textDecoration = TextDecoration.None),
+                    span.prefixStart,
+                    span.prefixEnd,
+                )
+                if (span.checked && span.lineIndex in lineEnds.indices) {
+                    val textStart = (span.prefixEnd + 1).coerceAtMost(lineEnds[span.lineIndex])
+                    val style = when (completedTodoStyle) {
+                        CompletedTodoStyle.STRIKETHROUGH -> SpanStyle(
+                            textDecoration = TextDecoration.LineThrough,
+                            color = ext.textMuted,
+                        )
+                        CompletedTodoStyle.DIMMED -> SpanStyle(color = ext.textMuted.copy(alpha = 0.65f))
+                        CompletedTodoStyle.NORMAL -> null
+                    }
+                    if (style != null && textStart < lineEnds[span.lineIndex]) {
+                        addStyle(style, textStart, lineEnds[span.lineIndex])
+                    }
+                }
             }
 
             // 2. Inline styles

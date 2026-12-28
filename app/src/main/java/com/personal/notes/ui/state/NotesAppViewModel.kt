@@ -1,11 +1,13 @@
 package com.personal.notes.ui.state
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.personal.notes.data.model.CompletedTodoStyle
 import com.personal.notes.data.model.DefaultHeadingStyle
 import com.personal.notes.data.model.FontFamilyChoice
+import com.personal.notes.data.model.AttachmentEntity
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteFilterScope
 import com.personal.notes.data.model.NoteListLayout
@@ -18,8 +20,11 @@ import com.personal.notes.data.model.TagWithCount
 import com.personal.notes.data.model.ThemeMode
 import com.personal.notes.data.model.UserPreferences
 import com.personal.notes.data.parser.MarkdownParser
+import com.personal.notes.data.reminders.ReminderAlarmScheduler
 import com.personal.notes.data.repository.NotesRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +47,10 @@ class NotesAppViewModel(
 
     private val _collapsedNotebookIds = MutableStateFlow<Set<String>>(emptySet())
     val collapsedNotebookIds: StateFlow<Set<String>> = _collapsedNotebookIds.asStateFlow()
+
+    private val _pendingTrashedNoteUndo = MutableStateFlow<NoteEntity?>(null)
+    val pendingTrashedNoteUndo: StateFlow<NoteEntity?> = _pendingTrashedNoteUndo.asStateFlow()
+    private var noteUndoExpiryJob: Job? = null
 
     private val _selectedNoteIds = MutableStateFlow<Set<String>>(emptySet())
     val selectedNoteIds: StateFlow<Set<String>> = _selectedNoteIds.asStateFlow()
@@ -70,6 +79,10 @@ class NotesAppViewModel(
     val allActiveNotesCount: StateFlow<Int> = repository.observeNotes(NoteFilterScope.AllNotes)
         .combine(MutableStateFlow(Unit)) { list, _ -> list.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val allAttachmentsById: StateFlow<Map<String, AttachmentEntity>> = repository.observeAllActiveAttachments()
+        .combine(MutableStateFlow(Unit)) { list, _ -> list.associateBy { it.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val unsyncedCount: StateFlow<Int> = repository.observeNotes(NoteFilterScope.AllNotes)
         .combine(MutableStateFlow(Unit)) { list, _ -> list.count { it.syncStatus != SyncStatus.SYNCED } }
@@ -331,8 +344,68 @@ class NotesAppViewModel(
     fun updateDefaultHeading(style: DefaultHeadingStyle) = viewModelScope.launch { repository.preferencesRepository.updateDefaultHeading(style) }
     fun updateCompletedTodoStyle(style: CompletedTodoStyle) = viewModelScope.launch { repository.preferencesRepository.updateCompletedTodoStyle(style) }
     fun updateTypewriterMode(enabled: Boolean) = viewModelScope.launch { repository.preferencesRepository.updateTypewriterMode(enabled) }
+    fun updateLargeImages(enabled: Boolean) = viewModelScope.launch { repository.preferencesRepository.updateLargeImages(enabled) }
     fun updateListLayout(layout: NoteListLayout) = viewModelScope.launch { repository.preferencesRepository.updateListLayout(layout) }
     fun updateSort(field: SortField, direction: SortDirection) = viewModelScope.launch { repository.preferencesRepository.updateSort(field, direction) }
+
+    fun toggleNoteDone(noteId: String, context: Context) {
+        viewModelScope.launch {
+            val updated = repository.toggleNoteDone(noteId) ?: return@launch
+            val reminders = repository.getActiveRemindersForNoteOnce(noteId)
+            val now = System.currentTimeMillis()
+            if (updated.isDone) {
+                reminders.forEach { rem -> ReminderAlarmScheduler.cancel(context, rem.id) }
+            } else {
+                reminders.forEach { rem ->
+                    val effectiveTrigger = rem.snoozedUntil ?: rem.triggerAt
+                    if (effectiveTrigger > now) {
+                        ReminderAlarmScheduler.schedule(context, rem)
+                    }
+                }
+            }
+        }
+    }
+
+    fun trashNoteWithUndo(noteId: String, context: Context) {
+        viewModelScope.launch {
+            val note = repository.getNoteById(noteId) ?: return@launch
+            if (note.isTrashed || note.isDeleted) return@launch
+            val reminders = repository.getActiveRemindersForNoteOnce(noteId)
+            repository.moveNoteToTrash(noteId)
+            reminders.forEach { rem -> ReminderAlarmScheduler.cancel(context, rem.id) }
+
+            _pendingTrashedNoteUndo.value = note
+            noteUndoExpiryJob?.cancel()
+            noteUndoExpiryJob = viewModelScope.launch {
+                delay(6_000L) // Keep Undo visible for >= 5 seconds
+                _pendingTrashedNoteUndo.value = null
+            }
+        }
+    }
+
+    fun undoTrashNote(context: Context) {
+        val note = _pendingTrashedNoteUndo.value ?: return
+        noteUndoExpiryJob?.cancel()
+        _pendingTrashedNoteUndo.value = null
+        viewModelScope.launch {
+            repository.restoreNoteFromTrash(note.id)
+            val restored = repository.getNoteById(note.id)
+            if (restored != null && !restored.isDone && !restored.isTrashed && !restored.isDeleted) {
+                val now = System.currentTimeMillis()
+                repository.getActiveRemindersForNoteOnce(note.id).forEach { rem ->
+                    val effectiveTrigger = rem.snoozedUntil ?: rem.triggerAt
+                    if (effectiveTrigger > now) {
+                        ReminderAlarmScheduler.schedule(context, rem)
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissTrashUndo() {
+        noteUndoExpiryJob?.cancel()
+        _pendingTrashedNoteUndo.value = null
+    }
 
     fun consumeSnackbar() {
         _snackbarMessage.value = null

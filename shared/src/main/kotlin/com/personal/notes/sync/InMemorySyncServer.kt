@@ -25,6 +25,7 @@ class InMemorySyncServer : SyncRemoteBackend {
     val noteNotebooks = linkedMapOf<String, MutableSet<String>>() // noteId -> notebookIds
     val tags = linkedMapOf<String, SyncTagRecord>()
     val reminders = linkedMapOf<String, SyncReminderRecord>()
+    val attachments = linkedMapOf<String, SyncAttachmentRecord>()
     val storageObjects = linkedMapOf<String, Pair<String, ByteArray>>() // remotePath -> (contentType, bytes)
 
     /** Optional userId for simulating Supabase Storage RLS folder isolation (`{userId}/...`). */
@@ -171,6 +172,29 @@ class InMemorySyncServer : SyncRemoteBackend {
         return@withLock PushResult(PushStatus.APPLIED, saved)
     }
 
+    override suspend fun pushAttachment(
+        attachment: SyncAttachmentRecord,
+        mutationId: String,
+    ): PushResult<SyncAttachmentRecord> = lock.withLock {
+        appliedMutations[mutationId]?.let { (id, _) ->
+            return@withLock PushResult(PushStatus.ALREADY_APPLIED, attachments[id])
+        }
+        val existing = attachments[attachment.id]
+        val saved = if (existing != null) {
+            if (existing.version != attachment.baseVersion) {
+                return@withLock PushResult(PushStatus.CONFLICT, existing)
+            }
+            attachment.copy(version = existing.version + 1, baseVersion = existing.version + 1, isPending = false, clientMutationId = null, uploadState = "SYNCED")
+        } else {
+            attachment.copy(version = 1, baseVersion = 1, isPending = false, clientMutationId = null, uploadState = "SYNCED")
+        }
+        attachments[saved.id] = saved
+        appliedMutations[mutationId] = saved.id to saved.version
+        logChange("attachment", saved.id)
+        maybeDropResponse()
+        return@withLock PushResult(PushStatus.APPLIED, saved)
+    }
+
     override suspend fun pullChanges(sinceSeq: Long, pageLimit: Int): PullChangesPage = lock.withLock {
         val clamped = pageLimit.coerceIn(1, 1000)
         val matching = changeLog.filter { it.seq > sinceSeq }
@@ -182,6 +206,7 @@ class InMemorySyncServer : SyncRemoteBackend {
         val noteIds = bounded.filter { it.entityType == "note" }.map { it.entityId }.toSet()
         val tagIds = bounded.filter { it.entityType == "tag" }.map { it.entityId }.toSet()
         val remIds = bounded.filter { it.entityType == "reminder" }.map { it.entityId }.toSet()
+        val attIds = bounded.filter { it.entityType == "attachment" }.map { it.entityId }.toSet()
 
         val links = noteIds.flatMap { nId ->
             noteNotebooks[nId].orEmpty().map { nbId -> SyncNoteNotebookLink(nId, nbId) }
@@ -195,6 +220,7 @@ class InMemorySyncServer : SyncRemoteBackend {
             noteNotebooks = links,
             tags = tagIds.mapNotNull { tags[it] },
             reminders = remIds.mapNotNull { reminders[it] },
+            attachments = attIds.mapNotNull { attachments[it] },
         )
     }
 

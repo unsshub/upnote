@@ -390,4 +390,117 @@ class SyncEngineTest {
         // Reset global singleton back to 0 so other tests are unaffected
         ServerClockSync.setPersistedSkewMs(0L)
     }
+
+    @Test
+    fun taskAttachmentParser_andLinkPreview_extractImagesLinksAndPreserveExistingText() {
+        val original = "- [ ] Check [Docs](https://example.com/docs) and https://example.org/page."
+        val withImg = TaskAttachmentParser.appendImageToTaskLine(original, 0, "att-12345678", "photo")
+        val parsed = TaskAttachmentParser.parseTaskLine(withImg.removePrefix("- [ ] "))
+
+        assertEquals(listOf("att-12345678"), parsed.attachmentIds)
+        assertEquals(2, parsed.links.size)
+        assertEquals("https://example.com/docs", parsed.links[0].url)
+        assertEquals("Docs", parsed.links[0].label)
+        assertEquals("https://example.org/page", parsed.links[1].url)
+        assertFalse(parsed.displayText.contains("folio-att://"))
+
+        val removed = TaskAttachmentParser.removeImageFromTaskLine(withImg, 0, "att-12345678")
+        assertEquals(original, removed)
+
+        val html = """<html><head><meta property="og:title" content="Folio &amp; Docs"/><meta property="og:image" content="https://example.com/og.png"/></head></html>"""
+        val meta = LinkPreviewFetcher.parseHtmlMetadata("https://example.com/docs", html)
+        assertEquals("Folio & Docs", meta?.title)
+        assertEquals("https://example.com/og.png", meta?.imageUrl)
+
+        // Trailing punctuation stripped, non-http/https schemes rejected, long URLs preserved
+        val tricky = "See (https://example.com/a/b/c?x=1&y=2), [bad](javascript:alert(1)), [file](file:///etc/passwd), ftp://files.example.com/x, and https://very-long-domain.example.com/${"segment/".repeat(12)}end?!"
+        val safeLinks = TaskAttachmentParser.extractSafeWebUrls(tricky)
+        assertEquals(2, safeLinks.size)
+        assertEquals("https://example.com/a/b/c?x=1&y=2", safeLinks[0].url)
+        assertTrue(safeLinks[1].url.endsWith("end"))
+        assertFalse(TaskAttachmentParser.isSafeWebUrl("javascript:alert(1)"))
+        assertFalse(TaskAttachmentParser.isSafeWebUrl("file:///etc/passwd"))
+        assertTrue(TaskAttachmentParser.isSafeWebUrl("http://example.com"))
+    }
+
+    @Test
+    fun checklistEditorLogic_togglesSingleAndMultiLine_preservesAttachmentsAndLinks() {
+        // Single plain line with link & attachment token -> toggle on -> toggle off
+        val plain = "Review https://example.com/spec ![shot](folio-att://att-1)"
+        val on = ChecklistEditorLogic.toggleChecklistOnSelection(plain, 6, 6)
+        assertEquals("- [ ] $plain", on.text)
+        assertEquals(12, on.selectionStart)
+        assertEquals(12, on.selectionEnd)
+
+        val off = ChecklistEditorLogic.toggleChecklistOnSelection(on.text, on.selectionStart, on.selectionEnd)
+        assertEquals(plain, off.text)
+        assertEquals(6, off.selectionStart)
+
+        // Multi-line selection (mixed plain + existing task) -> turns all into tasks, press again removes all
+        val multi = "First\n- [ ] Second\n  Third"
+        val multiOn = ChecklistEditorLogic.toggleChecklistOnSelection(multi, 0, multi.length)
+        assertEquals("- [ ] First\n- [ ] Second\n  - [ ] Third", multiOn.text)
+
+        val multiOff = ChecklistEditorLogic.toggleChecklistOnSelection(multiOn.text, multiOn.selectionStart, multiOn.selectionEnd)
+        assertEquals("First\nSecond\n  Third", multiOff.text)
+    }
+
+    @Test
+    fun checklistEditorLogic_enterContinuesAndEndsList_andBracketsAutoConvert() {
+        // Enter on non-empty task starts a new task preserving indentation
+        val old1 = "  - [ ] Buy milk"
+        val new1 = "$old1\n"
+        val cont = ChecklistEditorLogic.handleTextChange(old1, new1, new1.length)
+        assertEquals("  - [ ] Buy milk\n  - [ ] ", cont?.text)
+        assertEquals("  - [ ] Buy milk\n  - [ ] ".length, cont?.selectionStart)
+
+        // Enter on empty task ends the checklist cleanly
+        val old2 = "  - [ ] Buy milk\n  - [ ] "
+        val new2 = "$old2\n"
+        val ended = ChecklistEditorLogic.handleTextChange(old2, new2, new2.length)
+        assertEquals("  - [ ] Buy milk\n", ended?.text)
+        assertEquals("  - [ ] Buy milk\n".length, ended?.selectionStart)
+
+        // Typing "[]" at the start of a line creates a task
+        val auto1 = ChecklistEditorLogic.handleTextChange("[", "[]", 2)
+        assertEquals("- [ ] ", auto1?.text)
+        assertEquals(6, auto1?.selectionStart)
+
+        // Typing "[]" mid-sentence must NOT trigger
+        val mid = ChecklistEditorLogic.handleTextChange("arr[", "arr[]", 5)
+        assertNull(mid)
+
+        // findChecklistPrefixes ignores fenced code blocks and toggleTaskChecked preserves attachments
+        val doc = "- [ ] First ![p](folio-att://id1)\n```\n- [ ] Code\n```\n- [x] Second"
+        val prefixes = ChecklistEditorLogic.findChecklistPrefixes(doc)
+        assertEquals(2, prefixes.size)
+        assertFalse(prefixes[0].checked)
+        assertTrue(prefixes[1].checked)
+
+        val toggled = ChecklistEditorLogic.toggleTaskChecked(doc, 0)
+        assertTrue(toggled.startsWith("- [x] First ![p](folio-att://id1)"))
+    }
+
+    @Test
+    fun imageDisplaySizing_shrinksWideImagesPreservesAspectAndNeverUpscalesSmallImages() {
+        // Desktop 1x: wide 1920x1080 in 600dp container -> shrinks to 600 x 337.5
+        val wide = ImageDisplaySizing.computeLargeImageSizeDp(1920, 1080, availableWidthDp = 600f, density = 1f)
+        assertEquals(600f, wide.widthDp, 0.01f)
+        assertEquals(337.5f, wide.heightDp, 0.01f)
+
+        // Desktop 1x: small 120x80 in 600dp container -> stays 120 x 80 (never upscaled)
+        val small = ImageDisplaySizing.computeLargeImageSizeDp(120, 80, availableWidthDp = 600f, density = 1f)
+        assertEquals(120f, small.widthDp, 0.01f)
+        assertEquals(80f, small.heightDp, 0.01f)
+
+        // Android 3x: 1200x800 (400dp natural) in 360dp container -> shrinks to 360 x 240
+        val phoneWide = ImageDisplaySizing.computeLargeImageSizeDp(1200, 800, availableWidthDp = 360f, density = 3f)
+        assertEquals(360f, phoneWide.widthDp, 0.01f)
+        assertEquals(240f, phoneWide.heightDp, 0.01f)
+
+        // Android 3x: tiny 96x96 (32dp natural) in 360dp container -> stays 32 x 32 (never upscaled)
+        val phoneSmall = ImageDisplaySizing.computeLargeImageSizeDp(96, 96, availableWidthDp = 360f, density = 3f)
+        assertEquals(32f, phoneSmall.widthDp, 0.01f)
+        assertEquals(32f, phoneSmall.heightDp, 0.01f)
+    }
 }

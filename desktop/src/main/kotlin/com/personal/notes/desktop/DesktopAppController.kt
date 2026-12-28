@@ -2,6 +2,7 @@ package com.personal.notes.desktop
 
 import com.personal.notes.desktop.daemon.DesktopIpcServer
 import com.personal.notes.desktop.daemon.DesktopReminderScheduler
+import com.personal.notes.desktop.data.DesktopImageProcessor
 import com.personal.notes.desktop.data.DesktopMarkdownUtils
 import com.personal.notes.desktop.data.DesktopNotebookTreeNode
 import com.personal.notes.desktop.data.DesktopSessionStore
@@ -9,12 +10,14 @@ import com.personal.notes.desktop.data.DesktopSqliteStore
 import com.personal.notes.sync.SupabaseHttpSyncBackend
 import com.personal.notes.sync.SupabaseRealtimeListener
 import com.personal.notes.sync.SupabaseSession
+import com.personal.notes.sync.SyncAttachmentRecord
 import com.personal.notes.sync.SyncEngine
 import com.personal.notes.sync.SyncNoteRecord
 import com.personal.notes.sync.SyncNotebookRecord
 import com.personal.notes.sync.SyncReminderRecord
 import com.personal.notes.sync.SyncSummary
 import com.personal.notes.sync.SyncTagRecord
+import com.personal.notes.sync.TaskAttachmentParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,9 +59,11 @@ data class DesktopUiState(
     val searchQuery: String = "",
     val sortMode: DesktopSortMode = DesktopSortMode.UPDATED_DESC,
     val darkMode: Boolean = false,
+    val largeImages: Boolean = false,
     val notebooks: List<DesktopNotebookTreeNode> = emptyList(),
     val rawNotebooks: List<SyncNotebookRecord> = emptyList(),
     val notebookCoverPaths: Map<String, String?> = emptyMap(),
+    val allAttachmentsById: Map<String, SyncAttachmentRecord> = emptyMap(),
     val tags: List<SyncTagRecord> = emptyList(),
     val notes: List<SyncNoteRecord> = emptyList(),
     val reminders: List<SyncReminderRecord> = emptyList(),
@@ -66,6 +71,7 @@ data class DesktopUiState(
     val selectedNote: SyncNoteRecord? = null,
     val selectedNoteNotebookIds: List<String> = emptyList(),
     val selectedNoteReminders: List<SyncReminderRecord> = emptyList(),
+    val selectedNoteAttachments: List<SyncAttachmentRecord> = emptyList(),
     val selectedNoteBacklinks: List<SyncNoteRecord> = emptyList(),
     val pendingCount: Int = 0,
     val session: SupabaseSession? = null,
@@ -74,6 +80,7 @@ data class DesktopUiState(
     val lastSyncedAtEpochMs: Long? = null,
     val lastSyncError: String? = null,
     val statusMessage: String? = null,
+    val pendingTrashedNoteUndo: SyncNoteRecord? = null,
     val authError: String? = null,
     val isAuthBusy: Boolean = false,
 )
@@ -132,12 +139,14 @@ class DesktopAppController(
     private var debouncedSyncJob: Job? = null
     private var realtimeSyncJob: Job? = null
     private var networkWatcherJob: Job? = null
+    private var noteUndoExpiryJob: Job? = null
 
     init {
         val cfg = sessionStore.load()
         _state.update {
             it.copy(
                 darkMode = cfg.darkMode,
+                largeImages = cfg.largeImages,
                 session = cfg.session,
                 lastSyncedAtEpochMs = cfg.lastSyncedAtEpochMs,
                 isSupabaseConfigured = endpoint.isConfigured,
@@ -257,6 +266,56 @@ class DesktopAppController(
         val next = !_state.value.darkMode
         sessionStore.setDarkMode(next)
         _state.update { it.copy(darkMode = next) }
+    }
+
+    fun setLargeImages(enabled: Boolean) {
+        sessionStore.setLargeImages(enabled)
+        _state.update { it.copy(largeImages = enabled) }
+    }
+
+    fun toggleLargeImages() {
+        setLargeImages(!_state.value.largeImages)
+    }
+
+    fun toggleNoteDone(noteId: String) {
+        scope.launch {
+            store.toggleNoteDone(noteId) ?: return@launch
+            refreshAll(preserveSelectedId = _state.value.selectedNoteId)
+            scheduleDebouncedSync()
+        }
+    }
+
+    fun trashNoteWithUndo(noteId: String) {
+        scope.launch {
+            val note = store.getLocalNote(noteId) ?: return@launch
+            if (note.isTrashed || note.isDeleted) return@launch
+            store.trashNote(noteId)
+            _state.update { it.copy(pendingTrashedNoteUndo = note) }
+            noteUndoExpiryJob?.cancel()
+            noteUndoExpiryJob = scope.launch {
+                delay(6_000L) // Keep Undo visible for >= 5 seconds
+                _state.update { cur -> if (cur.pendingTrashedNoteUndo?.id == note.id) cur.copy(pendingTrashedNoteUndo = null) else cur }
+            }
+            val nextSelected = if (_state.value.selectedNoteId == noteId) null else _state.value.selectedNoteId
+            refreshAll(preserveSelectedId = nextSelected)
+            scheduleDebouncedSync()
+        }
+    }
+
+    fun undoTrashNote() {
+        val note = _state.value.pendingTrashedNoteUndo ?: return
+        noteUndoExpiryJob?.cancel()
+        _state.update { it.copy(pendingTrashedNoteUndo = null) }
+        scope.launch {
+            store.restoreNote(note.id)
+            refreshAll(preserveSelectedId = _state.value.selectedNoteId ?: note.id)
+            scheduleDebouncedSync()
+        }
+    }
+
+    fun dismissTrashUndo() {
+        noteUndoExpiryJob?.cancel()
+        _state.update { it.copy(pendingTrashedNoteUndo = null) }
     }
 
     fun selectNote(noteId: String?) {
@@ -466,6 +525,59 @@ class DesktopAppController(
         }
     }
 
+    fun attachImageFileToTask(noteId: String, taskLineIndex: Int?, file: java.io.File) {
+        scope.launch {
+            val note = store.getLocalNote(noteId) ?: return@launch
+            val targetLine = taskLineIndex ?: DesktopMarkdownUtils.extractChecklistItems(note.contentMarkdown).firstOrNull()?.lineIndex
+            if (targetLine == null) {
+                _state.update { it.copy(statusMessage = "Add a checklist task (- [ ]) first to attach an image") }
+                return@launch
+            }
+            val processed = DesktopImageProcessor.processFile(store.attachmentsDir, file) ?: run {
+                _state.update { it.copy(statusMessage = "Could not read image file") }
+                return@launch
+            }
+            val att = store.createAttachment(noteId = noteId, processed = processed, userId = _state.value.session?.userId)
+            val updatedBody = TaskAttachmentParser.appendImageToTaskLine(note.contentMarkdown, targetLine, att.id, "image")
+            store.saveNote(noteId, note.title, updatedBody)
+            refreshAll(preserveSelectedId = noteId)
+            _state.update { it.copy(statusMessage = "Image attached to task") }
+            scheduleDebouncedSync(delayMs = 1_500L)
+        }
+    }
+
+    fun pasteClipboardImageToTask(noteId: String? = _state.value.selectedNoteId, taskLineIndex: Int? = null): Boolean {
+        val targetNoteId = noteId ?: return false
+        val processed = DesktopImageProcessor.processClipboardImage(store.attachmentsDir) ?: return false
+        scope.launch {
+            val note = store.getLocalNote(targetNoteId) ?: return@launch
+            val targetLine = taskLineIndex ?: DesktopMarkdownUtils.extractChecklistItems(note.contentMarkdown).firstOrNull()?.lineIndex
+            if (targetLine == null) {
+                _state.update { it.copy(statusMessage = "Add a checklist task (- [ ]) first to paste a screenshot") }
+                return@launch
+            }
+            val att = store.createAttachment(noteId = targetNoteId, processed = processed, userId = _state.value.session?.userId)
+            val updatedBody = TaskAttachmentParser.appendImageToTaskLine(note.contentMarkdown, targetLine, att.id, "screenshot")
+            store.saveNote(targetNoteId, note.title, updatedBody)
+            refreshAll(preserveSelectedId = targetNoteId)
+            _state.update { it.copy(statusMessage = "Screenshot pasted into task") }
+            scheduleDebouncedSync(delayMs = 1_500L)
+        }
+        return true
+    }
+
+    fun removeAttachmentFromTask(noteId: String, taskLineIndex: Int, attachmentId: String) {
+        scope.launch {
+            val note = store.getLocalNote(noteId) ?: return@launch
+            val updatedBody = TaskAttachmentParser.removeImageFromTaskLine(note.contentMarkdown, taskLineIndex, attachmentId)
+            store.softDeleteAttachment(attachmentId)
+            store.saveNote(noteId, note.title, updatedBody)
+            refreshAll(preserveSelectedId = noteId)
+            _state.update { it.copy(statusMessage = "Image removed (soft-deleted, recoverable)") }
+            scheduleDebouncedSync(delayMs = 1_500L)
+        }
+    }
+
     fun signIn(email: String, password: String, isSignUp: Boolean, onSuccess: () -> Unit = {}) {
         val b = backend
         if (b == null) {
@@ -573,11 +685,13 @@ class DesktopAppController(
         val tree = DesktopMarkdownUtils.buildNotebookTree(rawNotebooks, counts)
         val tags = store.listActiveTags()
         val reminders = store.listActiveReminders()
+        val allAttachmentsById = store.listAllActiveAttachments().associateBy { it.id }
         val pendingCount =
             store.getPendingNotes().size +
                 store.getPendingNotebooks().size +
                 store.getPendingTags().size +
-                store.getPendingReminders().size
+                store.getPendingReminders().size +
+                store.getPendingAttachments().size
 
         val curScope = _state.value.scope
         val query = _state.value.searchQuery.trim()
@@ -620,6 +734,7 @@ class DesktopAppController(
                 rawNotebooks = rawNotebooks,
                 notebooks = tree,
                 notebookCoverPaths = coverPaths,
+                allAttachmentsById = allAttachmentsById,
                 tags = tags,
                 notes = sortedNotes,
                 reminders = reminders,
@@ -637,6 +752,7 @@ class DesktopAppController(
                     selectedNote = null,
                     selectedNoteNotebookIds = emptyList(),
                     selectedNoteReminders = emptyList(),
+                    selectedNoteAttachments = emptyList(),
                     selectedNoteBacklinks = emptyList(),
                 )
             }
@@ -645,6 +761,7 @@ class DesktopAppController(
         val note = store.getLocalNote(noteId)
         val nbIds = store.getNotebookIdsForNote(noteId)
         val rems = store.listRemindersForNote(noteId)
+        val atts = store.listAttachmentsForNote(noteId)
         val backlinks = if (note != null && note.title.isNotBlank()) {
             store.findBacklinks(note.title, note.id)
         } else emptyList()
@@ -654,6 +771,7 @@ class DesktopAppController(
                 selectedNote = note,
                 selectedNoteNotebookIds = nbIds,
                 selectedNoteReminders = rems,
+                selectedNoteAttachments = atts,
                 selectedNoteBacklinks = backlinks,
             )
         }

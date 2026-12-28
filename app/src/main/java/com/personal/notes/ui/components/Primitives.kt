@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,14 +20,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatItalic
 import androidx.compose.material.icons.rounded.FormatListBulleted
@@ -38,17 +42,27 @@ import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.HorizontalRule
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Title
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,12 +76,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.personal.notes.data.model.AttachmentEntity
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteListLayout
 import com.personal.notes.data.model.SyncStatus
 import com.personal.notes.data.parser.MarkdownParser
+import com.personal.notes.sync.TaskAttachmentParser
 import com.personal.notes.ui.theme.AccentPreset
 import com.personal.notes.ui.theme.LocalNoteColors
 import com.personal.notes.ui.theme.NoteSpacing
@@ -80,7 +97,7 @@ fun formatShortTimestamp(millis: Long): String {
     return formatter.format(Date(millis))
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun NoteCardItem(
     note: NoteEntity,
@@ -89,6 +106,11 @@ fun NoteCardItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    attachmentsById: Map<String, AttachmentEntity> = emptyMap(),
+    onTapAttachment: (AttachmentEntity) -> Unit = {},
+    largeImages: Boolean = false,
+    onToggleDone: (() -> Unit)? = null,
+    onTrashNote: (() -> Unit)? = null,
 ) {
     val ext = LocalNoteColors.current
     val cs = MaterialTheme.colorScheme
@@ -98,109 +120,317 @@ fun NoteCardItem(
         layout == NoteListLayout.GRID -> cs.surface
         else -> cs.background
     }
+    var menuExpanded by remember(note.id) { mutableStateOf(false) }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
-        color = containerColor,
-        shape = MaterialTheme.shapes.medium,
-        border = if (layout == NoteListLayout.GRID || isSelected) {
-            BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor)
-        } else null,
-    ) {
-        Column(
-            modifier = Modifier.padding(
-                horizontal = if (layout == NoteListLayout.GRID) NoteSpacing.md else NoteSpacing.lg,
-                vertical = if (layout == NoteListLayout.COMPACT) NoteSpacing.md else NoteSpacing.md + 2.dp,
-            ),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NoteSpacing.xs),
+    val cardContent: @Composable () -> Unit = {
+        Column(modifier = modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    ),
+                color = containerColor,
+                shape = MaterialTheme.shapes.medium,
+                border = if (layout == NoteListLayout.GRID || isSelected) {
+                    BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor)
+                } else null,
             ) {
-                if (note.isPinned) {
-                    Icon(
-                        imageVector = Icons.Rounded.PushPin,
-                        contentDescription = "Pinned",
-                        tint = cs.primary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-                if (note.isQuickAccess) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = "Quick Access",
-                        tint = ext.warning,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-                Text(
-                    text = note.title.ifBlank { "Untitled" },
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = cs.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (note.syncStatus != SyncStatus.SYNCED) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(ext.warning)
-                            .semantics { contentDescription = "Pending sync" },
-                    )
-                }
-            }
-
-            val fullPreview = remember(note.id, note.contentMarkdown, note.excerpt) {
-                MarkdownParser.formatPlainPreview(note.contentMarkdown).ifBlank { note.excerpt }
-            }
-            var isExpanded by remember(note.id) { mutableStateOf(false) }
-            var hasOverflow by remember(note.id, fullPreview, layout) { mutableStateOf(false) }
-            val collapsedMaxLines = if (layout == NoteListLayout.GRID) 4 else 2
-
-            if (layout != NoteListLayout.COMPACT && fullPreview.isNotBlank()) {
-                Spacer(Modifier.height(NoteSpacing.xs))
-                Text(
-                    text = fullPreview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ext.textMuted,
-                    maxLines = if (isExpanded) Int.MAX_VALUE else collapsedMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { result ->
-                        if (!isExpanded) {
-                            hasOverflow = result.hasVisualOverflow
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = if (layout == NoteListLayout.GRID) NoteSpacing.md else NoteSpacing.lg,
+                        vertical = if (layout == NoteListLayout.COMPACT) NoteSpacing.md else NoteSpacing.md + 2.dp,
+                    ),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(NoteSpacing.xs),
+                    ) {
+                        if (onToggleDone != null) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Checkbox, onClick = onToggleDone),
+                            ) {
+                                Icon(
+                                    imageVector = if (note.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = if (note.isDone) "Mark note not done" else "Mark note done",
+                                    tint = if (note.isDone) cs.primary else ext.textMuted,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        } else if (note.isDone) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Done",
+                                tint = cs.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
-                    },
-                )
-                if (hasOverflow || isExpanded) {
+                        if (note.isPinned) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = "Pinned",
+                                tint = cs.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        if (note.isQuickAccess) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = "Quick Access",
+                                tint = ext.warning,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Text(
+                            text = note.title.ifBlank { "Untitled" },
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                textDecoration = if (note.isDone) TextDecoration.LineThrough else TextDecoration.None,
+                            ),
+                            color = if (note.isDone) ext.textMuted else cs.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (note.syncStatus != SyncStatus.SYNCED) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(ext.warning)
+                                    .semantics { contentDescription = "Pending sync" },
+                            )
+                        }
+                        if (onToggleDone != null || onTrashNote != null) {
+                            Box {
+                                IconButton(
+                                    onClick = { menuExpanded = true },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "Note options",
+                                        tint = ext.textMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                ) {
+                                    if (onToggleDone != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (note.isDone) "Mark not done" else "Mark done") },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onToggleDone()
+                                            },
+                                        )
+                                    }
+                                    if (onTrashNote != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Move to Trash", color = cs.error) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onTrashNote()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val fullPreview = remember(note.id, note.contentMarkdown, note.excerpt) {
+                        val withoutAttTokens = note.contentMarkdown.replace(
+                            Regex("""!\[[^\]\n]*]\(folio-att://[A-Za-z0-9_-]{8,64}\)"""),
+                            "",
+                        )
+                        MarkdownParser.formatPlainPreview(withoutAttTokens).ifBlank { note.excerpt }
+                    }
+                    val tasksWithImages = remember(note.id, note.contentMarkdown, attachmentsById) {
+                        MarkdownParser.extractChecklistItems(note.contentMarkdown).mapNotNull { item ->
+                            val parsed = TaskAttachmentParser.parseTaskLine(item.text)
+                            val activeIds = parsed.attachmentIds.filter { id ->
+                                val att = attachmentsById[id]
+                                att != null && !att.isDeleted
+                            }
+                            if (activeIds.isEmpty()) null else Triple(item, parsed.displayText, activeIds)
+                        }
+                    }
+                    val noteLinks = remember(note.id, note.contentMarkdown) {
+                        TaskAttachmentParser.extractSafeWebUrls(note.contentMarkdown).take(3)
+                    }
+                    var isExpanded by remember(note.id) { mutableStateOf(false) }
+                    var hasOverflow by remember(note.id, fullPreview, layout) { mutableStateOf(false) }
+                    val collapsedMaxLines = if (layout == NoteListLayout.GRID) 4 else 2
+
+                    if (layout != NoteListLayout.COMPACT && fullPreview.isNotBlank()) {
+                        Spacer(Modifier.height(NoteSpacing.xs))
+                        Text(
+                            text = fullPreview,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.textMuted,
+                            maxLines = if (isExpanded) Int.MAX_VALUE else collapsedMaxLines,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { result ->
+                                if (!isExpanded) {
+                                    hasOverflow = result.hasVisualOverflow
+                                }
+                            },
+                        )
+                        if (hasOverflow || isExpanded) {
+                            Text(
+                                text = if (isExpanded) "Show less" else "Show more",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = cs.primary,
+                                modifier = Modifier
+                                    .padding(top = NoteSpacing.xs)
+                                    .clickable { isExpanded = !isExpanded },
+                            )
+                        }
+                    }
+
+                    if (tasksWithImages.isNotEmpty()) {
+                        Spacer(Modifier.height(NoteSpacing.xs))
+                        tasksWithImages.take(3).forEach { (item, label, activeIds) ->
+                            Text(
+                                text = "${if (item.checked) "☑" else "☐"} ${label.ifBlank { "Task" }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            TaskImageThumbnailRow(
+                                attachmentIds = activeIds,
+                                attachmentsById = attachmentsById,
+                                onTapImage = onTapAttachment,
+                                thumbSize = 44.dp,
+                                startPadding = 0.dp,
+                                sampleSize = 4,
+                                largeImages = largeImages,
+                            )
+                        }
+                    }
+
+                    if (layout != NoteListLayout.COMPACT && noteLinks.isNotEmpty()) {
+                        Spacer(Modifier.height(NoteSpacing.xs))
+                        TaskLinksColumn(
+                            links = noteLinks,
+                            startPadding = 0.dp,
+                            fetchPreviews = false,
+                        )
+                    }
+
+                    Spacer(Modifier.height(NoteSpacing.xs + 2.dp))
                     Text(
-                        text = if (isExpanded) "Show less" else "Show more",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = cs.primary,
-                        modifier = Modifier
-                            .padding(top = NoteSpacing.xs)
-                            .clickable { isExpanded = !isExpanded },
+                        text = formatShortTimestamp(note.trashedAt ?: note.updatedAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
                     )
                 }
             }
-
-            Spacer(Modifier.height(NoteSpacing.xs + 2.dp))
-            Text(
-                text = formatShortTimestamp(note.trashedAt ?: note.updatedAt),
-                style = MaterialTheme.typography.labelSmall,
-                color = ext.textMuted,
-            )
+            if (layout != NoteListLayout.GRID) {
+                HorizontalDivider(color = ext.border, thickness = 0.5.dp)
+            }
         }
     }
-    if (layout != NoteListLayout.GRID) {
-        HorizontalDivider(color = ext.border, thickness = 0.5.dp)
+
+    if (onTrashNote == null || layout == NoteListLayout.GRID) {
+        cardContent()
+        return
+    }
+
+    key(note.id, note.isTrashed) {
+        val dismissState = rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.EndToStart) {
+                    onTrashNote()
+                    true
+                } else {
+                    false
+                }
+            },
+        )
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = false,
+            enableDismissFromEndToStart = true,
+            backgroundContent = {
+                Box(
+                    contentAlignment = Alignment.CenterEnd,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(cs.errorContainer)
+                        .padding(horizontal = NoteSpacing.xl),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(NoteSpacing.xs),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Move to Trash",
+                            tint = cs.onErrorContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Trash",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = cs.onErrorContainer,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            },
+            content = { cardContent() },
+        )
+    }
+}
+
+@Composable
+fun NoteTrashedUndoBar(
+    noteTitle: String,
+    onUndo: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.inverseSurface,
+        shape = RoundedCornerShape(12.dp),
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = NoteSpacing.lg, vertical = NoteSpacing.sm),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            Text(
+                text = "Moved \"${noteTitle.ifBlank { "Untitled" }}\" to Trash",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.inverseOnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onUndo) {
+                Text(
+                    text = "Undo",
+                    color = MaterialTheme.colorScheme.inversePrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
     }
 }
 
@@ -392,23 +622,40 @@ fun EditorFormattingToolbar(
                     .padding(horizontal = NoteSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Keep one-tap Checklist button pinned visibly on the left above the keyboard
+                IconButton(onClick = { onAction(FormatAction.CHECKLIST) }) {
+                    Icon(
+                        imageVector = FormatAction.CHECKLIST.icon,
+                        contentDescription = FormatAction.CHECKLIST.label,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(22.dp)
+                        .background(ext.border),
+                )
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FormatAction.entries.forEach { action ->
-                        val isHighlightActive = action == FormatAction.HIGHLIGHT && showHighlightPicker
-                        IconButton(onClick = { onAction(action) }) {
-                            Icon(
-                                imageVector = action.icon,
-                                contentDescription = action.label,
-                                tint = if (isHighlightActive) MaterialTheme.colorScheme.primary else ext.textMuted,
-                                modifier = Modifier.size(22.dp),
-                            )
+                    FormatAction.entries
+                        .filterNot { it == FormatAction.CHECKLIST }
+                        .forEach { action ->
+                            val isHighlightActive = action == FormatAction.HIGHLIGHT && showHighlightPicker
+                            IconButton(onClick = { onAction(action) }) {
+                                Icon(
+                                    imageVector = action.icon,
+                                    contentDescription = action.label,
+                                    tint = if (isHighlightActive) MaterialTheme.colorScheme.primary else ext.textMuted,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
-                    }
                 }
                 if (onDismissKeyboard != null) {
                     IconButton(onClick = onDismissKeyboard) {

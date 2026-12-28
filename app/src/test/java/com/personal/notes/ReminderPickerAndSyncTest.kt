@@ -12,8 +12,10 @@ import com.personal.notes.sync.InMemorySyncServer
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -129,5 +131,47 @@ class ReminderPickerAndSyncTest {
         assertEquals(newTime, active.first().triggerAt)
         assertNull(active.first().snoozedUntil)
         assertEquals(newTime, server.reminders[created.id]?.triggerAtEpochMs)
+    }
+
+    @Test
+    fun wholeNoteDoneAndTrashUndo_preservesContentAndSyncsOnAndroid() = runTest {
+        val server = InMemorySyncServer()
+        val prefs = PreferencesRepository(context)
+        val repo = NotesRepository(
+            dao = db.notesDao(),
+            preferencesRepository = prefs,
+            database = db,
+            remoteSyncBackend = server,
+        )
+        prefs.setSignedInEmail("user@example.com")
+
+        val md = "- [ ] Item 1\n- [ ] Item 2\nBody text"
+        val note = repo.createNote(title = "Weekly Plan", contentMarkdown = md)
+        assertNull(repo.runSync().error)
+        assertEquals(false, server.notes[note.id]?.isDone)
+
+        // Toggle whole-note Done: content & checklists unchanged, synced to server
+        val done = repo.toggleNoteDone(note.id)!!
+        assertTrue(done.isDone)
+        assertEquals(md, done.contentMarkdown)
+        assertNull(repo.runSync().error)
+        assertEquals(true, server.notes[note.id]?.isDone)
+
+        // Move to Trash (never permanent delete) & sync
+        repo.moveNoteToTrash(note.id)
+        val trashed = repo.getNoteById(note.id)!!
+        assertTrue(trashed.isTrashed)
+        assertFalse(trashed.isDeleted)
+        assertNull(repo.runSync().error)
+        assertEquals(true, server.notes[note.id]?.isTrashed)
+
+        // Undo Trash -> restores note & syncs
+        repo.restoreNoteFromTrash(note.id)
+        val restored = repo.getNoteById(note.id)!!
+        assertFalse(restored.isTrashed)
+        assertEquals(md, restored.contentMarkdown)
+        assertNull(repo.runSync().error)
+        assertEquals(false, server.notes[note.id]?.isTrashed)
+        prefs.setSignedInEmail(null)
     }
 }

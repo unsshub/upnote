@@ -47,7 +47,15 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as? NotesApplication
+                val reminder = app?.repository?.getReminderById(reminderId)
+                if (reminder != null && (reminder.isCompleted || reminder.isDeleted)) {
+                    return@launch
+                }
                 val linkedNote = if (!noteId.isNullOrBlank()) app?.repository?.getNoteById(noteId) else null
+                if (linkedNote != null && (linkedNote.isDone || linkedNote.isTrashed || linkedNote.isDeleted)) {
+                    Log.i("FolioReminderTZ", "[Android-Alarm-Suppressed] reminder=$reminderId noteId=$noteId done=${linkedNote.isDone} trashed=${linkedNote.isTrashed}")
+                    return@launch
+                }
                 val notifTitle = linkedNote?.title?.takeIf { it.isNotBlank() } ?: "Reminder"
 
                 if (canNotify) {
@@ -97,7 +105,14 @@ class ReminderBootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as? NotesApplication ?: return@launch
-                val active = app.repository.getActiveRemindersOnce()
+                val active = app.repository.getActiveRemindersOnce().filter { rem ->
+                    val nid = rem.noteId
+                    if (nid.isNullOrBlank()) true
+                    else {
+                        val n = app.repository.getNoteById(nid)
+                        n != null && !n.isDone && !n.isTrashed && !n.isDeleted
+                    }
+                }
                 ReminderAlarmScheduler.rescheduleAll(context, active)
             } finally {
                 pendingResult.finish()

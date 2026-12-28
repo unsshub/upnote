@@ -39,8 +39,9 @@ class SyncEngine(
                 bootstrapPerformed = true
             }
 
-            // 1.5 Upload any existing or newly selected local notebook cover images
+            // 1.5 Upload any existing or newly selected local notebook cover images & pending task attachments
             uploadPendingNotebookCovers(userId)
+            uploadPendingAttachments(userId)
 
             // 2. Push pending local changes (idempotent)
             val pushStats = pushAllPending(userId)
@@ -52,8 +53,9 @@ class SyncEngine(
             pulled += pullStats.pulled
             conflicts += pullStats.conflicts
 
-            // 3.5 Download & cache any missing remote notebook covers for offline viewing
+            // 3.5 Download & cache any missing remote notebook covers and task attachments
             downloadMissingNotebookCovers()
+            downloadMissingAttachments()
 
             // 4. If conflict resolution created new copies or merged rows, push them right away
             if (conflicts > 0 || hasAnyPending()) {
@@ -87,7 +89,66 @@ class SyncEngine(
         return store.getPendingNotebooks().isNotEmpty() ||
             store.getPendingNotes().isNotEmpty() ||
             store.getPendingTags().isNotEmpty() ||
-            store.getPendingReminders().isNotEmpty()
+            store.getPendingReminders().isNotEmpty() ||
+            store.getPendingAttachments().isNotEmpty()
+    }
+
+    private suspend fun uploadPendingAttachments(userId: String) {
+        val pending = store.getPendingAttachments().filter { !it.isDeleted }
+        for (att in pending) {
+            if (!att.storagePath.isNullOrBlank()) continue
+            val localPath = att.localPath ?: continue
+            val file = File(localPath)
+            if (!file.exists() || !file.isFile) {
+                store.setAttachmentUploadState(att.id, "FAILED", "Local file missing")
+                continue
+            }
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+            if (bytes.isEmpty()) continue
+            val (ext, mime) = CoverStoragePaths.detectImageExtensionAndMime(att.fileName, bytes)
+            val sha = att.sha256.ifBlank { CoverStoragePaths.sha256Short(bytes) }
+            val remotePath = TaskAttachmentParser.remoteAttachmentPath(userId, att.id, sha, ext)
+            store.setAttachmentUploadState(att.id, "UPLOADING", null)
+            val uploadResult = runCatching { remote.uploadCover(remotePath, bytes, mime) }
+            if (uploadResult.getOrDefault(false)) {
+                store.upsertAttachmentFromSync(
+                    att.copy(
+                        userId = userId,
+                        mimeType = mime,
+                        sizeBytes = bytes.size.toLong(),
+                        sha256 = sha,
+                        storagePath = remotePath,
+                        uploadState = "PENDING",
+                        uploadError = null,
+                        isPending = true,
+                        clientMutationId = att.clientMutationId ?: UUID.randomUUID().toString(),
+                        updatedAtEpochMs = nowProvider(),
+                    ),
+                    markPending = true,
+                )
+            } else {
+                val msg = uploadResult.exceptionOrNull()?.message ?: "Upload failed (will retry)"
+                store.setAttachmentUploadState(att.id, "FAILED", msg)
+            }
+        }
+    }
+
+    private suspend fun downloadMissingAttachments() {
+        val active = store.getAllAttachments().filter { !it.isDeleted }
+        for (att in active) {
+            val remotePath = att.storagePath?.takeIf { it.isNotBlank() } ?: continue
+            val localFile = att.localPath?.let(::File)
+            if (localFile != null && localFile.exists() && localFile.isFile) continue
+            val bytes = runCatching { remote.downloadCover(remotePath) }.getOrNull() ?: continue
+            if (bytes.isEmpty()) continue
+            val savedPath = store.saveDownloadedAttachment(att.id, remotePath, bytes)
+            if (!savedPath.isNullOrBlank()) {
+                store.upsertAttachmentFromSync(
+                    att.copy(localPath = savedPath, uploadState = "SYNCED", uploadError = null, isPending = false),
+                    markPending = false,
+                )
+            }
+        }
     }
 
     private suspend fun uploadPendingNotebookCovers(userId: String) {
@@ -265,6 +326,56 @@ class SyncEngine(
             }
         }
 
+        val pendingAttachments = store.getPendingAttachments()
+        for (att in pendingAttachments) {
+            // Only push metadata once binary upload succeeded (or if this is a soft-delete tombstone)
+            if (!att.isDeleted && att.storagePath.isNullOrBlank()) continue
+            val mutationId = att.clientMutationId ?: UUID.randomUUID().toString().also {
+                store.saveAttachmentMutationId(att.id, it)
+            }
+            val res = remote.pushAttachment(
+                att.copy(userId = userId, clientMutationId = mutationId),
+                mutationId,
+            )
+            when (res.status) {
+                PushStatus.APPLIED, PushStatus.ALREADY_APPLIED -> {
+                    res.serverRow?.let { server ->
+                        store.upsertAttachmentFromSync(
+                            server.copy(
+                                localPath = att.localPath,
+                                uploadState = "SYNCED",
+                                uploadError = null,
+                                baseVersion = server.version,
+                                isPending = false,
+                                clientMutationId = null,
+                            ),
+                            markPending = false,
+                        )
+                    }
+                    pushed++
+                }
+                PushStatus.CONFLICT -> {
+                    // Server row wins unless local restored a deleted attachment
+                    val server = res.serverRow ?: continue
+                    val merged = server.copy(
+                        userId = userId,
+                        localPath = att.localPath,
+                        isDeleted = server.isDeleted && att.isDeleted,
+                        deletedAtEpochMs = if (server.isDeleted && att.isDeleted) server.deletedAtEpochMs else null,
+                        version = server.version + 1,
+                        baseVersion = server.version,
+                        clientMutationId = UUID.randomUUID().toString(),
+                        uploadState = "PENDING",
+                        isPending = true,
+                        updatedAtEpochMs = nowProvider(),
+                    )
+                    store.upsertAttachmentFromSync(merged, markPending = true)
+                    conflicts++
+                }
+                PushStatus.MERGED_CANONICAL -> Unit
+            }
+        }
+
         return PushStats(pushed = pushed, conflicts = conflicts)
     }
 
@@ -345,6 +456,26 @@ class SyncEngine(
                     } else {
                         store.upsertReminderFromSync(
                             remoteRem.copy(baseVersion = remoteRem.version, isPending = false, clientMutationId = null),
+                            markPending = false,
+                        )
+                    }
+                    pulled++
+                }
+
+                for (remoteAtt in page.attachments) {
+                    val local = store.getLocalAttachment(remoteAtt.id)
+                    if (local != null && local.isPending && local.baseVersion >= remoteAtt.version) {
+                        // Local pending edit is newer; will push in follow-up
+                    } else {
+                        store.upsertAttachmentFromSync(
+                            remoteAtt.copy(
+                                localPath = local?.localPath,
+                                uploadState = "SYNCED",
+                                uploadError = null,
+                                baseVersion = remoteAtt.version,
+                                isPending = false,
+                                clientMutationId = null,
+                            ),
                             markPending = false,
                         )
                     }

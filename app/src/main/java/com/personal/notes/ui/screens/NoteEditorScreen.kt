@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +33,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -77,17 +82,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.personal.notes.data.attachments.ImageProcessor
+import com.personal.notes.data.model.AttachmentEntity
 import com.personal.notes.data.model.CompletedTodoStyle
 import com.personal.notes.data.model.NoteEntity
+import com.personal.notes.sync.ChecklistEditorLogic
+import kotlin.math.roundToInt
 import com.personal.notes.data.model.ReminderEntity
 import com.personal.notes.data.parser.MarkdownParser
 import com.personal.notes.data.reminders.ReminderAlarmScheduler
@@ -96,10 +109,14 @@ import com.personal.notes.data.sync.SyncWorker
 import com.personal.notes.sync.ReminderScheduleParseResult
 import com.personal.notes.sync.ReminderScheduleParser
 import com.personal.notes.sync.ServerClockSync
+import com.personal.notes.sync.TaskAttachmentParser
 import com.personal.notes.ui.components.EditorFormattingToolbar
 import com.personal.notes.ui.components.FormatAction
+import com.personal.notes.ui.components.FullSizeImageLightboxDialog
 import com.personal.notes.ui.components.HighlightSwatch
 import com.personal.notes.ui.components.MarkdownVisualTransformation
+import com.personal.notes.ui.components.TaskImageThumbnailRow
+import com.personal.notes.ui.components.TaskLinksColumn
 import com.personal.notes.ui.components.formatShortTimestamp
 import com.personal.notes.ui.state.NotesAppViewModel
 import com.personal.notes.ui.theme.LocalNoteColors
@@ -126,7 +143,14 @@ fun NoteEditorScreen(
     val note by repository.observeNoteById(noteId).collectAsState(initial = null)
     val backlinks by repository.observeBacklinks(noteId).collectAsState(initial = emptyList())
     val noteReminders by repository.observeRemindersForNote(noteId).collectAsState(initial = emptyList())
+    val noteAttachments by repository.observeAttachmentsForNote(noteId).collectAsState(initial = emptyList())
+    val attachmentUploadStates by repository.attachmentUploadStates.collectAsState()
     val prefs by appViewModel.preferences.collectAsState()
+
+    val attachmentsById = remember(noteAttachments) { noteAttachments.associateBy { it.id } }
+    var activeTaskLineForImage by remember(noteId) { mutableStateOf<Int?>(null) }
+    var pendingCameraFile by remember(noteId) { mutableStateOf<java.io.File?>(null) }
+    var viewingAttachment by remember(noteId) { mutableStateOf<Pair<Int, AttachmentEntity>?>(null) }
 
     var initialized by remember(noteId) { mutableStateOf(false) }
     var title by remember(noteId) { mutableStateOf("") }
@@ -220,18 +244,78 @@ fun NoteEditorScreen(
             .take(5)
     }
 
-    fun applyBodyChange(newText: String, newCursor: Int) {
+    fun applyBodyChange(newText: String, newCursor: Int, newSelectionEnd: Int = newCursor) {
         if (newText != bodyValue.text) {
             undoStack.add(bodyValue.text)
             if (undoStack.size > 50) undoStack.removeAt(0)
             redoStack.clear()
         }
-        bodyValue = TextFieldValue(newText, TextRange(newCursor.coerceIn(0, newText.length)))
+        bodyValue = TextFieldValue(
+            newText,
+            TextRange(
+                newCursor.coerceIn(0, newText.length),
+                newSelectionEnd.coerceIn(0, newText.length),
+            ),
+        )
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        val lineIdx = activeTaskLineForImage ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val processed = ImageProcessor.processUriToAttachment(context, uri, "gallery.jpg")
+            if (processed == null) {
+                snackbarHostState.showSnackbar("Could not read selected image")
+                return@launch
+            }
+            val savedAtt = repository.createImageAttachment(noteId, processed)
+            val updatedBody = TaskAttachmentParser.appendImageToTaskLine(bodyValue.text, lineIdx, savedAtt.id, "photo")
+            applyBodyChange(updatedBody, bodyValue.selection.start)
+            repository.saveNoteContent(noteId, title, updatedBody)
+            lastSyncedLocalBody = updatedBody
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { ok ->
+        val lineIdx = activeTaskLineForImage
+        val tmpFile = pendingCameraFile
+        pendingCameraFile = null
+        if (!ok || lineIdx == null || tmpFile == null || !tmpFile.exists()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val processed = ImageProcessor.processBytesToAttachment(
+                attachmentsDir = java.io.File(context.filesDir, "attachments"),
+                rawBytes = tmpFile.readBytes(),
+                fileNameHint = "camera.jpg",
+            )
+            if (processed == null) {
+                snackbarHostState.showSnackbar("Could not save camera photo")
+                return@launch
+            }
+            val savedAtt = repository.createImageAttachment(noteId, processed)
+            val updatedBody = TaskAttachmentParser.appendImageToTaskLine(bodyValue.text, lineIdx, savedAtt.id, "camera")
+            applyBodyChange(updatedBody, bodyValue.selection.start)
+            repository.saveNoteContent(noteId, title, updatedBody)
+            lastSyncedLocalBody = updatedBody
+        }
     }
 
     fun handleFormatAction(action: FormatAction) {
         if (action == FormatAction.HIGHLIGHT) {
             showHighlightPicker = !showHighlightPicker
+            return
+        }
+        if (action == FormatAction.CHECKLIST) {
+            showHighlightPicker = false
+            val res = ChecklistEditorLogic.toggleChecklistOnSelection(
+                text = bodyValue.text,
+                selectionStart = bodyValue.selection.start,
+                selectionEnd = bodyValue.selection.end,
+            )
+            applyBodyChange(res.text, res.selectionStart, res.selectionEnd)
             return
         }
         showHighlightPicker = false
@@ -528,62 +612,139 @@ fun NoteEditorScreen(
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = ext.textMuted,
                                 )
-                                if (anyTaskOverflows || tasksExpanded) {
-                                    Text(
-                                        text = if (tasksExpanded) "Show less" else "Show more",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = cs.primary,
-                                        modifier = Modifier
-                                            .clickable { tasksExpanded = !tasksExpanded }
-                                            .padding(horizontal = NoteSpacing.xs, vertical = 2.dp),
-                                    )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(NoteSpacing.sm),
+                                ) {
+                                    if (noteAttachments.any { !it.isDeleted }) {
+                                        Text(
+                                            text = if (prefs.largeImages) "Large images: On" else "Large images",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (prefs.largeImages) cs.primary else ext.textMuted,
+                                            modifier = Modifier
+                                                .clickable { appViewModel.updateLargeImages(!prefs.largeImages) }
+                                                .padding(horizontal = NoteSpacing.xs, vertical = 2.dp),
+                                        )
+                                    }
+                                    if (anyTaskOverflows || tasksExpanded) {
+                                        Text(
+                                            text = if (tasksExpanded) "Show less" else "Show more",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = cs.primary,
+                                            modifier = Modifier
+                                                .clickable { tasksExpanded = !tasksExpanded }
+                                                .padding(horizontal = NoteSpacing.xs, vertical = 2.dp),
+                                        )
+                                    }
                                 }
                             }
                             checklistItems.forEach { item ->
-                                Row(
-                                    verticalAlignment = if (tasksExpanded) Alignment.Top else Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            val toggled = MarkdownParser.toggleChecklistLine(bodyValue.text, item.lineIndex)
-                                            applyBodyChange(toggled, bodyValue.selection.start)
-                                        },
-                                ) {
-                                    Checkbox(
-                                        checked = item.checked,
-                                        onCheckedChange = {
-                                            val toggled = MarkdownParser.toggleChecklistLine(bodyValue.text, item.lineIndex)
-                                            applyBodyChange(toggled, bodyValue.selection.start)
-                                        },
-                                    )
-                                    val todoDecoration = if (item.checked && prefs.completedTodoStyle == CompletedTodoStyle.STRIKETHROUGH) {
-                                        TextDecoration.LineThrough
-                                    } else TextDecoration.None
-                                    val todoColor = if (item.checked && prefs.completedTodoStyle != CompletedTodoStyle.NORMAL) {
-                                        ext.textMuted
-                                    } else cs.onSurface
-                                    Text(
-                                        text = item.text.ifBlank { "(empty task)" },
-                                        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = todoDecoration),
-                                        color = todoColor,
-                                        maxLines = if (tasksExpanded) Int.MAX_VALUE else 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        onTextLayout = { result ->
-                                            if (!tasksExpanded && result.hasVisualOverflow) {
-                                                anyTaskOverflows = true
-                                            }
-                                        },
+                                val parsedRefs = remember(item.text) { TaskAttachmentParser.parseTaskLine(item.text) }
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        verticalAlignment = if (tasksExpanded) Alignment.Top else Alignment.CenterVertically,
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .then(
-                                                if (tasksExpanded) Modifier.padding(top = 12.dp, bottom = 8.dp)
-                                                else Modifier,
-                                            ),
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                val toggled = MarkdownParser.toggleChecklistLine(bodyValue.text, item.lineIndex)
+                                                applyBodyChange(toggled, bodyValue.selection.start)
+                                            },
+                                    ) {
+                                        Checkbox(
+                                            checked = item.checked,
+                                            onCheckedChange = {
+                                                val toggled = MarkdownParser.toggleChecklistLine(bodyValue.text, item.lineIndex)
+                                                applyBodyChange(toggled, bodyValue.selection.start)
+                                            },
+                                        )
+                                        val todoDecoration = if (item.checked && prefs.completedTodoStyle == CompletedTodoStyle.STRIKETHROUGH) {
+                                            TextDecoration.LineThrough
+                                        } else TextDecoration.None
+                                        val todoColor = if (item.checked && prefs.completedTodoStyle != CompletedTodoStyle.NORMAL) {
+                                            ext.textMuted
+                                        } else cs.onSurface
+                                        Text(
+                                            text = parsedRefs.displayText.ifBlank { "(task)" },
+                                            style = MaterialTheme.typography.bodyMedium.copy(textDecoration = todoDecoration),
+                                            color = todoColor,
+                                            maxLines = if (tasksExpanded) Int.MAX_VALUE else 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            onTextLayout = { result ->
+                                                if (!tasksExpanded && result.hasVisualOverflow) {
+                                                    anyTaskOverflows = true
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .then(
+                                                    if (tasksExpanded) Modifier.padding(top = 12.dp, bottom = 8.dp)
+                                                    else Modifier,
+                                                ),
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                activeTaskLineForImage = item.lineIndex
+                                                galleryLauncher.launch("image/*")
+                                            },
+                                            modifier = Modifier.size(36.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                                contentDescription = "Add image from gallery",
+                                                tint = ext.textMuted,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                activeTaskLineForImage = item.lineIndex
+                                                val tmp = ImageProcessor.createCameraTempFile(context)
+                                                pendingCameraFile = tmp
+                                                val uri = FileProvider.getUriForFile(
+                                                    context,
+                                                    "${context.packageName}.fileprovider",
+                                                    tmp,
+                                                )
+                                                cameraLauncher.launch(uri)
+                                            },
+                                            modifier = Modifier.size(36.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PhotoCamera,
+                                                contentDescription = "Take photo with camera",
+                                                tint = ext.textMuted,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    TaskImageThumbnailRow(
+                                        attachmentIds = parsedRefs.attachmentIds,
+                                        attachmentsById = attachmentsById,
+                                        uploadStates = attachmentUploadStates,
+                                        onTapImage = { att -> viewingAttachment = item.lineIndex to att },
+                                        onRetryUpload = { appViewModel.triggerSync() },
+                                        largeImages = prefs.largeImages,
                                     )
+                                    TaskLinksColumn(links = parsedRefs.links)
                                 }
                             }
                         }
                     }
+                }
+
+                // Clickable links found elsewhere in the note body (keeps URL text editable in editor)
+                val bodyOnlyLinks = remember(bodyValue.text, checklistItems) {
+                    val taskUrls = checklistItems.flatMap { TaskAttachmentParser.parseTaskLine(it.text).links }
+                        .map { it.url }
+                        .toSet()
+                    TaskAttachmentParser.extractSafeWebUrls(bodyValue.text).filterNot { it.url in taskUrls }
+                }
+                if (bodyOnlyLinks.isNotEmpty() && !isFocusMode) {
+                    TaskLinksColumn(
+                        links = bodyOnlyLinks,
+                        startPadding = 0.dp,
+                    )
+                    Spacer(Modifier.height(NoteSpacing.sm))
                 }
 
                 // Body Markdown / Rich-text canvas with live VisualTransformation styling
@@ -597,41 +758,102 @@ fun NoteEditorScreen(
                         completedTodoStyle = prefs.completedTodoStyle,
                     )
                 }
-                BasicTextField(
-                    value = bodyValue,
-                    onValueChange = { updated ->
-                        if (updated.text != bodyValue.text) {
-                            undoStack.add(bodyValue.text)
-                            if (undoStack.size > 50) undoStack.removeAt(0)
-                            redoStack.clear()
+                val checklistPrefixes = remember(bodyValue.text) {
+                    ChecklistEditorLogic.findChecklistPrefixes(bodyValue.text)
+                }
+                var bodyTextLayout by remember(noteId) { mutableStateOf<TextLayoutResult?>(null) }
+                val density = LocalDensity.current
+                val checkboxBoxSizePx = with(density) { 26.dp.roundToPx() }
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    BasicTextField(
+                        value = bodyValue,
+                        onValueChange = { updated ->
+                            val smartResult = if (updated.selection.collapsed) {
+                                ChecklistEditorLogic.handleTextChange(
+                                    oldText = bodyValue.text,
+                                    newText = updated.text,
+                                    newCursor = updated.selection.start,
+                                )
+                            } else {
+                                null
+                            }
+                            val finalValue = if (smartResult != null) {
+                                TextFieldValue(
+                                    text = smartResult.text,
+                                    selection = TextRange(smartResult.selectionStart, smartResult.selectionEnd),
+                                )
+                            } else {
+                                updated
+                            }
+                            if (finalValue.text != bodyValue.text) {
+                                undoStack.add(bodyValue.text)
+                                if (undoStack.size > 50) undoStack.removeAt(0)
+                                redoStack.clear()
+                            }
+                            bodyValue = finalValue
+                        },
+                        onTextLayout = { bodyTextLayout = it },
+                        visualTransformation = markdownVisualTransformation,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = cs.onBackground,
+                            fontSize = bodyFontSize,
+                            lineHeight = bodyLineHeight,
+                        ),
+                        cursorBrush = SolidColor(cs.primary),
+                        decorationBox = { inner ->
+                            if (bodyValue.text.isEmpty()) {
+                                Text(
+                                    text = "Start writing… (supports # headings, **bold**, [] checklists, #tags, [[links]])",
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = bodyFontSize,
+                                        lineHeight = bodyLineHeight,
+                                    ),
+                                    color = ext.textMuted.copy(alpha = 0.6f),
+                                )
+                            }
+                            inner()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { if (it.isFocused) isEditing = true }
+                            .padding(bottom = if (prefs.typewriterMode) 280.dp else 120.dp),
+                    )
+
+                    val layout = bodyTextLayout
+                    if (layout != null && layout.layoutInput.text.text == bodyValue.text) {
+                        checklistPrefixes.forEach { span ->
+                            if (span.prefixStart < layout.layoutInput.text.length) {
+                                val box = layout.getBoundingBox(span.prefixStart)
+                                val layoutLine = layout.getLineForOffset(span.prefixStart)
+                                val lineCenterY = (layout.getLineTop(layoutLine) + layout.getLineBottom(layoutLine)) / 2f
+                                val xPx = box.left.roundToInt()
+                                val yPx = (lineCenterY - checkboxBoxSizePx / 2f).roundToInt().coerceAtLeast(0)
+                                Box(
+                                    contentAlignment = Alignment.CenterStart,
+                                    modifier = Modifier
+                                        .offset { IntOffset(xPx, yPx) }
+                                        .size(26.dp)
+                                        .clickable {
+                                            val toggled = ChecklistEditorLogic.toggleTaskChecked(bodyValue.text, span.lineIndex)
+                                            applyBodyChange(toggled, bodyValue.selection.start, bodyValue.selection.end)
+                                        },
+                                ) {
+                                    Icon(
+                                        imageVector = if (span.checked) {
+                                            Icons.Rounded.CheckBox
+                                        } else {
+                                            Icons.Rounded.CheckBoxOutlineBlank
+                                        },
+                                        contentDescription = if (span.checked) "Uncheck task" else "Check task",
+                                        tint = if (span.checked) cs.primary else ext.textMuted,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
                         }
-                        bodyValue = updated
-                    },
-                    visualTransformation = markdownVisualTransformation,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = cs.onBackground,
-                        fontSize = bodyFontSize,
-                        lineHeight = bodyLineHeight,
-                    ),
-                    cursorBrush = SolidColor(cs.primary),
-                    decorationBox = { inner ->
-                        if (bodyValue.text.isEmpty()) {
-                            Text(
-                                text = "Start writing… (supports # headings, **bold**, - [ ] checklists, #tags, [[links]])",
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontSize = bodyFontSize,
-                                    lineHeight = bodyLineHeight,
-                                ),
-                                color = ext.textMuted.copy(alpha = 0.6f),
-                            )
-                        }
-                        inner()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused) isEditing = true }
-                        .padding(bottom = if (prefs.typewriterMode) 280.dp else 120.dp),
-                )
+                    }
+                }
             }
 
             // Floating exit Focus Mode button
@@ -795,6 +1017,42 @@ fun NoteEditorScreen(
             repository = repository,
             appViewModel = appViewModel,
             onDismiss = { showNotebookPicker = false },
+        )
+    }
+
+    viewingAttachment?.let { (taskLineIdx, att) ->
+        val stPair = attachmentUploadStates[att.id]
+        val state = stPair?.first ?: if (att.syncStatus == com.personal.notes.data.model.SyncStatus.SYNCED) "SYNCED" else "PENDING"
+        FullSizeImageLightboxDialog(
+            attachment = att,
+            uploadState = state,
+            uploadError = stPair?.second,
+            onDismiss = { viewingAttachment = null },
+            onRetryUpload = {
+                appViewModel.triggerSync()
+                viewingAttachment = null
+            },
+            onRemoveFromTask = {
+                viewingAttachment = null
+                val previousBody = bodyValue.text
+                val updatedBody = TaskAttachmentParser.removeImageFromTaskLine(previousBody, taskLineIdx, att.id)
+                applyBodyChange(updatedBody, bodyValue.selection.start)
+                scope.launch {
+                    repository.softDeleteAttachment(att.id)
+                    repository.saveNoteContent(noteId, title, updatedBody)
+                    lastSyncedLocalBody = updatedBody
+                    val res = snackbarHostState.showSnackbar(
+                        message = "Image removed from task",
+                        actionLabel = "Undo",
+                    )
+                    if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                        repository.restoreAttachment(att.id)
+                        applyBodyChange(previousBody, bodyValue.selection.start)
+                        repository.saveNoteContent(noteId, title, previousBody)
+                        lastSyncedLocalBody = previousBody
+                    }
+                }
+            },
         )
     }
 

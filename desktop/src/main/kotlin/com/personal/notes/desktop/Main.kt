@@ -1,13 +1,17 @@
 package com.personal.notes.desktop
 
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
@@ -20,8 +24,14 @@ import com.personal.notes.desktop.ui.DesktopMainScreen
 import org.jetbrains.skia.Image as SkiaImage
 import java.awt.EventQueue
 import java.awt.Frame
+import java.awt.datatransfer.DataFlavor
+import java.awt.dnd.DnDConstants
+import java.awt.dnd.DropTarget
+import java.awt.dnd.DropTargetAdapter
+import java.awt.dnd.DropTargetDropEvent
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
+import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
 fun main(args: Array<String>) {
@@ -78,6 +88,8 @@ fun main(args: Array<String>) {
             }.getOrNull()
         }
 
+        var checklistToggleTrigger by remember { mutableIntStateOf(0) }
+
         DisposableEffect(Unit) {
             onDispose {
                 ipcServer.close()
@@ -96,16 +108,25 @@ fun main(args: Array<String>) {
             state = rememberWindowState(width = 1280.dp, height = 820.dp),
             onPreviewKeyEvent = { event ->
                 if (event.type == KeyEventType.KeyDown && event.isCtrlPressed) {
-                    when (event.key) {
-                        Key.N -> {
-                            controller.createNewNote()
-                            true
+                    if (event.isShiftPressed && event.key == Key.C) {
+                        checklistToggleTrigger += 1
+                        true
+                    } else {
+                        when (event.key) {
+                            Key.N -> {
+                                controller.createNewNote()
+                                true
+                            }
+                            Key.S -> {
+                                controller.syncNow()
+                                true
+                            }
+                            Key.V -> {
+                                // Paste screenshot into active task if clipboard holds an image; otherwise let text paste proceed
+                                controller.pasteClipboardImageToTask()
+                            }
+                            else -> false
                         }
-                        Key.S -> {
-                            controller.syncNow()
-                            true
-                        }
-                        else -> false
                     }
                 } else {
                     false
@@ -121,12 +142,38 @@ fun main(args: Array<String>) {
                     override fun windowLostFocus(e: WindowEvent?) = Unit
                 }
                 window.addWindowFocusListener(listener)
+                val dropTarget = DropTarget(window, object : DropTargetAdapter() {
+                    override fun drop(dtde: DropTargetDropEvent) {
+                        runCatching {
+                            dtde.acceptDrop(DnDConstants.ACTION_COPY)
+                            if (dtde.transferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                                @Suppress("UNCHECKED_CAST")
+                                val files = dtde.transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<File>
+                                val noteId = controller.state.value.selectedNoteId
+                                if (noteId != null && !files.isNullOrEmpty()) {
+                                    files.filter { f ->
+                                        val n = f.name.lowercase()
+                                        n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".webp")
+                                    }.forEach { imgFile ->
+                                        controller.attachImageFileToTask(noteId, null, imgFile)
+                                    }
+                                }
+                            }
+                            dtde.dropComplete(true)
+                        }.onFailure { dtde.dropComplete(false) }
+                    }
+                })
+                window.dropTarget = dropTarget
                 onDispose {
                     window.removeWindowFocusListener(listener)
+                    window.dropTarget = null
                     windowRef.compareAndSet(window, null)
                 }
             }
-            DesktopMainScreen(controller)
+            DesktopMainScreen(
+                controller = controller,
+                checklistToggleTrigger = checklistToggleTrigger,
+            )
         }
     }
 }

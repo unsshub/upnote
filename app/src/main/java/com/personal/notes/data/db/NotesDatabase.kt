@@ -310,6 +310,37 @@ interface NotesDao {
     @Query("UPDATE reminders SET sync_status = 'PENDING', user_id = :userId, base_version = 0")
     suspend fun markAllRemindersPendingForBootstrap(userId: String)
 
+    // --- Attachments ---
+    @Query("SELECT * FROM attachments WHERE is_deleted = 0 ORDER BY created_at ASC")
+    fun observeAllActiveAttachments(): Flow<List<AttachmentEntity>>
+
+    @Query("SELECT * FROM attachments WHERE note_id = :noteId AND is_deleted = 0 ORDER BY created_at ASC")
+    fun observeAttachmentsForNote(noteId: String): Flow<List<AttachmentEntity>>
+
+    @Query("SELECT * FROM attachments WHERE id = :id LIMIT 1")
+    suspend fun getAttachmentById(id: String): AttachmentEntity?
+
+    @Query("SELECT * FROM attachments WHERE sync_status != 'SYNCED'")
+    suspend fun getPendingAttachments(): List<AttachmentEntity>
+
+    @Query("SELECT * FROM attachments")
+    suspend fun getAllAttachmentsIncludingDeleted(): List<AttachmentEntity>
+
+    @Upsert
+    suspend fun upsertAttachment(attachment: AttachmentEntity)
+
+    @Query("UPDATE attachments SET client_mutation_id = :mutationId WHERE id = :id")
+    suspend fun saveAttachmentMutationId(id: String, mutationId: String)
+
+    @Query("UPDATE attachments SET sync_status = 'PENDING', user_id = :userId, base_version = 0")
+    suspend fun markAllAttachmentsPendingForBootstrap(userId: String)
+
+    @Query("UPDATE attachments SET is_deleted = 1, deleted_at = :deletedAt, sync_status = 'PENDING', client_mutation_id = :mutationId, updated_at = :deletedAt WHERE id = :id")
+    suspend fun softDeleteAttachment(id: String, deletedAt: Long, mutationId: String)
+
+    @Query("UPDATE attachments SET is_deleted = 0, deleted_at = NULL, sync_status = 'PENDING', client_mutation_id = :mutationId, updated_at = :updatedAt WHERE id = :id")
+    suspend fun restoreAttachment(id: String, updatedAt: Long, mutationId: String)
+
     @Query("UPDATE notes SET sync_status = 'SYNCED', user_id = :userId WHERE id IN (:ids)")
     suspend fun markNotesSynced(ids: List<String>, userId: String?)
 
@@ -359,7 +390,7 @@ interface NotesDao {
         ReminderEntity::class,
         AttachmentEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -450,6 +481,12 @@ abstract class NotesDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN is_done INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /**
          * Copies the existing SQLite database file to filesDir/backups/ before opening
          * Room v3, as an extra safety net alongside external SAF backups.
@@ -479,7 +516,7 @@ abstract class NotesDatabase : RoomDatabase() {
                         context.applicationContext,
                         NotesDatabase::class.java,
                         DB_NAME,
-                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                         .build()
                         .also { INSTANCE = it }
                 }

@@ -2,6 +2,7 @@ package com.personal.notes.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MergeType
+import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
@@ -51,9 +53,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.personal.notes.data.model.AttachmentEntity
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteFilterScope
 import com.personal.notes.data.model.NoteListLayout
@@ -61,7 +65,9 @@ import com.personal.notes.data.model.SortDirection
 import com.personal.notes.data.model.SortField
 import com.personal.notes.data.repository.NotesRepository
 import com.personal.notes.ui.components.EmptyStateView
+import com.personal.notes.ui.components.FullSizeImageLightboxDialog
 import com.personal.notes.ui.components.NoteCardItem
+import com.personal.notes.ui.components.NoteTrashedUndoBar
 import com.personal.notes.ui.state.NotesAppViewModel
 import com.personal.notes.ui.theme.LocalNoteColors
 import com.personal.notes.ui.theme.NoteSpacing
@@ -81,6 +87,10 @@ fun NoteListScreen(
     val prefs by appViewModel.preferences.collectAsState()
     val selectedIds by appViewModel.selectedNoteIds.collectAsState()
     val isSyncing by appViewModel.isSyncing.collectAsState()
+    val allAttachmentsById by appViewModel.allAttachmentsById.collectAsState()
+    val pendingTrashedNoteUndo by appViewModel.pendingTrashedNoteUndo.collectAsState()
+    val context = LocalContext.current
+    var viewingAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
 
     var showSortSheet by remember { mutableStateOf(false) }
     var actionTargetNote by remember { mutableStateOf<NoteEntity?>(null) }
@@ -142,6 +152,13 @@ fun NoteListScreen(
                         )
                     },
                     actions = {
+                        IconButton(onClick = { appViewModel.updateLargeImages(!prefs.largeImages) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoSizeSelectLarge,
+                                contentDescription = if (prefs.largeImages) "Large images on" else "Large images off",
+                                tint = if (prefs.largeImages) cs.primary else cs.onSurfaceVariant,
+                            )
+                        }
                         IconButton(onClick = onOpenSearch) {
                             Icon(Icons.Rounded.Search, contentDescription = "Search notes")
                         }
@@ -197,6 +214,11 @@ fun NoteListScreen(
                             note = note,
                             layout = NoteListLayout.GRID,
                             isSelected = note.id in selectedIds,
+                            attachmentsById = allAttachmentsById,
+                            onTapAttachment = { viewingAttachment = it },
+                            largeImages = prefs.largeImages,
+                            onToggleDone = { appViewModel.toggleNoteDone(note.id, context) },
+                            onTrashNote = { appViewModel.trashNoteWithUndo(note.id, context) },
                             onClick = {
                                 if (selectedIds.isNotEmpty()) appViewModel.toggleNoteSelection(note.id)
                                 else onOpenNote(note.id)
@@ -215,6 +237,11 @@ fun NoteListScreen(
                             note = note,
                             layout = prefs.noteListLayout,
                             isSelected = note.id in selectedIds,
+                            attachmentsById = allAttachmentsById,
+                            onTapAttachment = { viewingAttachment = it },
+                            largeImages = prefs.largeImages,
+                            onToggleDone = { appViewModel.toggleNoteDone(note.id, context) },
+                            onTrashNote = { appViewModel.trashNoteWithUndo(note.id, context) },
                             onClick = {
                                 if (selectedIds.isNotEmpty()) appViewModel.toggleNoteSelection(note.id)
                                 else onOpenNote(note.id)
@@ -227,10 +254,37 @@ fun NoteListScreen(
                     }
                 }
             }
+            pendingTrashedNoteUndo?.let { trashedNote ->
+                NoteTrashedUndoBar(
+                    noteTitle = trashedNote.title,
+                    onUndo = { appViewModel.undoTrashNote(context) },
+                    onDismiss = { appViewModel.dismissTrashUndo() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 84.dp),
+                )
+            }
         }
     }
 
     // S12: Sort & Filter Bottom Sheet
+    viewingAttachment?.let { att ->
+        FullSizeImageLightboxDialog(
+            attachment = att,
+            uploadState = if (att.syncStatus == com.personal.notes.data.model.SyncStatus.SYNCED) "SYNCED" else "PENDING",
+            uploadError = null,
+            onDismiss = { viewingAttachment = null },
+            onRetryUpload = {
+                appViewModel.triggerSync()
+                viewingAttachment = null
+            },
+            onRemoveFromTask = {
+                viewingAttachment = null
+                att.noteId?.let(onOpenNote)
+            },
+        )
+    }
+
     if (showSortSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSortSheet = false },

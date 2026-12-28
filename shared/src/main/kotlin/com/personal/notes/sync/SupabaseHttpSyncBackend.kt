@@ -117,6 +117,7 @@ class SupabaseHttpSyncBackend(
             put("p_is_deleted", note.isDeleted)
             putNullable("p_deleted_at", note.deletedAtEpochMs?.let { Instant.ofEpochMilli(it).toString() })
             put("p_notebook_ids", buildJsonArray { notebookIds.forEach { add(JsonPrimitive(it)) } })
+            put("p_is_done", note.isDone)
         }
         val obj = callRpc("push_note", payload).jsonObject
         val status = PushStatus.valueOf(obj["status"]!!.jsonPrimitive.content)
@@ -167,6 +168,29 @@ class SupabaseHttpSyncBackend(
         PushResult(status, row)
     }
 
+    override suspend fun pushAttachment(
+        attachment: SyncAttachmentRecord,
+        mutationId: String,
+    ): PushResult<SyncAttachmentRecord> = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            put("p_id", attachment.id)
+            put("p_mutation_id", mutationId)
+            put("p_base_version", attachment.baseVersion)
+            putNullable("p_note_id", attachment.noteId)
+            put("p_file_name", attachment.fileName)
+            put("p_mime_type", attachment.mimeType)
+            put("p_size_bytes", attachment.sizeBytes)
+            put("p_sha256", attachment.sha256)
+            put("p_storage_path", attachment.storagePath.orEmpty())
+            put("p_is_deleted", attachment.isDeleted)
+            putNullable("p_deleted_at", attachment.deletedAtEpochMs?.let { Instant.ofEpochMilli(it).toString() })
+        }
+        val obj = callRpc("push_attachment", payload).jsonObject
+        val status = PushStatus.valueOf(obj["status"]!!.jsonPrimitive.content)
+        val row = obj["server_row"]?.takeIf { it !is JsonNull }?.jsonObject?.let(::parseAttachment)
+        PushResult(status, row)
+    }
+
     override suspend fun pullChanges(sinceSeq: Long, pageLimit: Int): PullChangesPage = withContext(Dispatchers.IO) {
         val payload = buildJsonObject {
             put("since_seq", sinceSeq)
@@ -186,6 +210,7 @@ class SupabaseHttpSyncBackend(
             },
             tags = obj["tags"].asObjectList(::parseTag),
             reminders = obj["reminders"].asObjectList(::parseReminder),
+            attachments = obj["attachments"].asObjectList(::parseAttachment),
         )
     }
 
@@ -321,6 +346,7 @@ class SupabaseHttpSyncBackend(
         updatedAtEpochMs = obj["updated_at"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull() ?: System.currentTimeMillis(),
     )
 
+
     private fun parseNote(obj: JsonObject) = SyncNoteRecord(
         id = obj["id"]!!.jsonPrimitive.content,
         userId = obj["user_id"]?.jsonPrimitive?.contentOrNull,
@@ -330,6 +356,7 @@ class SupabaseHttpSyncBackend(
         isPinned = obj["is_pinned"]?.jsonPrimitive?.booleanOrNull ?: false,
         isQuickAccess = obj["is_quick_access"]?.jsonPrimitive?.booleanOrNull ?: false,
         hasTodos = obj["has_todos"]?.jsonPrimitive?.booleanOrNull ?: false,
+        isDone = obj["is_done"]?.jsonPrimitive?.booleanOrNull ?: false,
         isTrashed = obj["is_trashed"]?.jsonPrimitive?.booleanOrNull ?: false,
         trashedAtEpochMs = obj["trashed_at"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull(),
         isDeleted = obj["is_deleted"]?.jsonPrimitive?.booleanOrNull ?: false,
@@ -340,6 +367,7 @@ class SupabaseHttpSyncBackend(
         createdAtEpochMs = obj["created_at"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull() ?: System.currentTimeMillis(),
         updatedAtEpochMs = obj["updated_at"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull() ?: System.currentTimeMillis(),
     )
+
 
     private fun parseTag(obj: JsonObject) = SyncTagRecord(
         id = obj["id"]!!.jsonPrimitive.content,
@@ -355,6 +383,7 @@ class SupabaseHttpSyncBackend(
         updatedAtEpochMs = obj["updated_at"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull() ?: System.currentTimeMillis(),
     )
 
+
     private fun parseReminder(obj: JsonObject) = SyncReminderRecord(
         id = obj["id"]!!.jsonPrimitive.content,
         userId = obj["user_id"]?.jsonPrimitive?.contentOrNull,
@@ -365,6 +394,25 @@ class SupabaseHttpSyncBackend(
         firedAtAndroidEpochMs = obj["fired_at_android"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull(),
         firedAtDesktopEpochMs = obj["fired_at_desktop"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull(),
         snoozedUntilEpochMs = obj["snoozed_until"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull(),
+        isDeleted = obj["is_deleted"]?.jsonPrimitive?.booleanOrNull ?: false,
+        deletedAtEpochMs = obj["deleted_at"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull(),
+        version = obj["version"]?.jsonPrimitive?.intOrNull ?: 1,
+        baseVersion = obj["version"]?.jsonPrimitive?.intOrNull ?: 1,
+        isPending = false,
+        createdAtEpochMs = obj["created_at"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull() ?: System.currentTimeMillis(),
+        updatedAtEpochMs = obj["updated_at"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull() ?: System.currentTimeMillis(),
+    )
+
+    private fun parseAttachment(obj: JsonObject) = SyncAttachmentRecord(
+        id = obj["id"]!!.jsonPrimitive.content,
+        userId = obj["user_id"]?.jsonPrimitive?.contentOrNull,
+        noteId = obj["note_id"]?.jsonPrimitive?.contentOrNull,
+        fileName = obj["file_name"]?.jsonPrimitive?.contentOrNull ?: "image.jpg",
+        mimeType = obj["mime_type"]?.jsonPrimitive?.contentOrNull ?: "image/jpeg",
+        sizeBytes = obj["size_bytes"]?.jsonPrimitive?.longOrNull ?: 0L,
+        sha256 = obj["sha256"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        storagePath = obj["storage_path"]?.jsonPrimitive?.contentOrNull,
+        uploadState = "SYNCED",
         isDeleted = obj["is_deleted"]?.jsonPrimitive?.booleanOrNull ?: false,
         deletedAtEpochMs = obj["deleted_at"]?.jsonPrimitive?.contentOrNull?.toEpochMsOrNull(),
         version = obj["version"]?.jsonPrimitive?.intOrNull ?: 1,

@@ -1,6 +1,7 @@
 package com.personal.notes.desktop.data
 
 import com.personal.notes.sync.CoverStoragePaths
+import com.personal.notes.sync.SyncAttachmentRecord
 import com.personal.notes.sync.SyncNoteRecord
 import com.personal.notes.sync.SyncNotebookRecord
 import com.personal.notes.sync.SyncReminderRecord
@@ -24,6 +25,7 @@ import java.util.UUID
 class DesktopSqliteStore(
     dbFile: File = DesktopSessionStore.defaultDbFile(),
     val coversDir: File = File(dbFile.parentFile ?: DesktopSessionStore.defaultDataDir(), "covers"),
+    val attachmentsDir: File = File(dbFile.parentFile ?: DesktopSessionStore.defaultDataDir(), "attachments"),
 ) : SyncStore, Closeable {
 
     private val mutex = Mutex()
@@ -79,6 +81,7 @@ class DesktopSqliteStore(
                 is_pinned INTEGER NOT NULL DEFAULT 0,
                 is_quick_access INTEGER NOT NULL DEFAULT 0,
                 has_todos INTEGER NOT NULL DEFAULT 0,
+                is_done INTEGER NOT NULL DEFAULT 0,
                 is_trashed INTEGER NOT NULL DEFAULT 0,
                 trashed_at INTEGER,
                 is_deleted INTEGER NOT NULL DEFAULT 0,
@@ -143,6 +146,29 @@ class DesktopSqliteStore(
             )
             """.trimIndent(),
             """
+            CREATE TABLE IF NOT EXISTS attachments (
+                id TEXT PRIMARY KEY,
+                user_id TEXT,
+                note_id TEXT,
+                file_name TEXT NOT NULL,
+                mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                sha256 TEXT NOT NULL DEFAULT '',
+                local_path TEXT,
+                storage_path TEXT,
+                upload_state TEXT NOT NULL DEFAULT 'PENDING',
+                upload_error TEXT,
+                is_deleted INTEGER NOT NULL DEFAULT 0,
+                deleted_at INTEGER,
+                version INTEGER NOT NULL DEFAULT 1,
+                base_version INTEGER NOT NULL DEFAULT 0,
+                client_mutation_id TEXT,
+                is_pending INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+            """.trimIndent(),
+            """
             CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
                 note_id UNINDEXED,
                 title,
@@ -154,6 +180,20 @@ class DesktopSqliteStore(
             ddl.forEach { st.execute(it) }
             // Safe migration for desktop DBs created before cover_image_path existed
             runCatching { st.execute("ALTER TABLE notebooks ADD COLUMN cover_image_path TEXT") }
+            // Safe migration for desktop DBs created before notes.is_done existed
+            val hasIsDone = st.executeQuery("PRAGMA table_info(notes)").use { rs ->
+                var found = false
+                while (rs.next()) {
+                    if (rs.getString("name") == "is_done") {
+                        found = true
+                        break
+                    }
+                }
+                found
+            }
+            if (!hasIsDone) {
+                st.execute("ALTER TABLE notes ADD COLUMN is_done INTEGER NOT NULL DEFAULT 0")
+            }
         }
     }
 
@@ -178,7 +218,7 @@ class DesktopSqliteStore(
     }
 
     override suspend fun markAllLocalDataPendingForBootstrap(userId: String) = mutex.withLock {
-        for (table in listOf("notebooks", "notes", "tags", "reminders")) {
+        for (table in listOf("notebooks", "notes", "tags", "reminders", "attachments")) {
             conn.prepareStatement(
                 "UPDATE $table SET user_id = COALESCE(user_id, ?), is_pending = 1, base_version = 0"
             ).use { ps ->
@@ -335,6 +375,127 @@ class DesktopSqliteStore(
             dest.writeBytes(bytes)
         }
         return dest.absolutePath
+    }
+
+    override suspend fun getPendingAttachments(): List<SyncAttachmentRecord> = mutex.withLock {
+        queryList("SELECT * FROM attachments WHERE is_pending = 1", ::readAttachment)
+    }
+
+    override suspend fun getAllAttachments(): List<SyncAttachmentRecord> = mutex.withLock {
+        queryList("SELECT * FROM attachments", ::readAttachment)
+    }
+
+    override suspend fun getLocalAttachment(id: String): SyncAttachmentRecord? = mutex.withLock {
+        querySingle("SELECT * FROM attachments WHERE id = ?", id, ::readAttachment)
+    }
+
+    override suspend fun saveAttachmentMutationId(id: String, mutationId: String) = mutex.withLock {
+        updateMutationId("attachments", id, mutationId)
+    }
+
+    override suspend fun setAttachmentUploadState(id: String, state: String, error: String?) {
+        mutex.withLock {
+            conn.prepareStatement("UPDATE attachments SET upload_state = ?, upload_error = ? WHERE id = ?").use { ps ->
+                ps.setString(1, state)
+                ps.setNullableString(2, error)
+                ps.setString(3, id)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    override suspend fun upsertAttachmentFromSync(record: SyncAttachmentRecord, markPending: Boolean) = mutex.withLock {
+        val existing = querySingle("SELECT * FROM attachments WHERE id = ?", record.id, ::readAttachment)
+        upsertAttachmentInternal(
+            record.copy(
+                localPath = record.localPath ?: existing?.localPath,
+                storagePath = record.storagePath ?: existing?.storagePath,
+                isPending = markPending,
+            )
+        )
+    }
+
+    override suspend fun saveDownloadedAttachment(
+        attachmentId: String,
+        remotePath: String,
+        bytes: ByteArray,
+    ): String? {
+        attachmentsDir.mkdirs()
+        val dest = File(attachmentsDir, CoverStoragePaths.cacheFileName(remotePath))
+        if (!dest.exists()) {
+            dest.writeBytes(bytes)
+        }
+        return dest.absolutePath
+    }
+
+    suspend fun listAllActiveAttachments(): List<SyncAttachmentRecord> = mutex.withLock {
+        queryList("SELECT * FROM attachments WHERE is_deleted = 0 ORDER BY created_at ASC", ::readAttachment)
+    }
+
+    suspend fun listAttachmentsForNote(noteId: String): List<SyncAttachmentRecord> = mutex.withLock {
+        val list = mutableListOf<SyncAttachmentRecord>()
+        conn.prepareStatement("SELECT * FROM attachments WHERE note_id = ? AND is_deleted = 0 ORDER BY created_at ASC").use { ps ->
+            ps.setString(1, noteId)
+            ps.executeQuery().use { rs -> while (rs.next()) list += readAttachment(rs) }
+        }
+        list
+    }
+
+    suspend fun createAttachment(
+        noteId: String?,
+        processed: DesktopProcessedImage,
+        userId: String? = null,
+    ): SyncAttachmentRecord = mutex.withLock {
+        val now = System.currentTimeMillis()
+        val rec = SyncAttachmentRecord(
+            id = UUID.randomUUID().toString(),
+            userId = userId,
+            noteId = noteId,
+            fileName = processed.fileName,
+            mimeType = processed.mimeType,
+            sizeBytes = processed.sizeBytes,
+            sha256 = processed.sha256,
+            storagePath = null,
+            localPath = processed.file.absolutePath,
+            uploadState = "PENDING",
+            uploadError = null,
+            version = 1,
+            baseVersion = 0,
+            clientMutationId = UUID.randomUUID().toString(),
+            isPending = true,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        upsertAttachmentInternal(rec)
+        rec
+    }
+
+    suspend fun softDeleteAttachment(attachmentId: String) = mutex.withLock {
+        val cur = querySingle("SELECT * FROM attachments WHERE id = ?", attachmentId, ::readAttachment) ?: return@withLock
+        val now = System.currentTimeMillis()
+        upsertAttachmentInternal(
+            cur.copy(
+                isDeleted = true,
+                deletedAtEpochMs = now,
+                isPending = true,
+                clientMutationId = UUID.randomUUID().toString(),
+                updatedAtEpochMs = now,
+            )
+        )
+    }
+
+    suspend fun restoreAttachment(attachmentId: String) = mutex.withLock {
+        val cur = querySingle("SELECT * FROM attachments WHERE id = ?", attachmentId, ::readAttachment) ?: return@withLock
+        val now = System.currentTimeMillis()
+        upsertAttachmentInternal(
+            cur.copy(
+                isDeleted = false,
+                deletedAtEpochMs = null,
+                isPending = true,
+                clientMutationId = UUID.randomUUID().toString(),
+                updatedAtEpochMs = now,
+            )
+        )
     }
 
     suspend fun getAllLocalCoverPaths(): Map<String, String?> = mutex.withLock {
@@ -653,6 +814,20 @@ class DesktopSqliteStore(
         updated
     }
 
+    suspend fun toggleNoteDone(noteId: String): SyncNoteRecord? = mutex.withLock {
+        val cur = querySingle("SELECT * FROM notes WHERE id = ?", noteId, ::readNote) ?: return@withLock null
+        if (cur.isTrashed || cur.isDeleted) return@withLock null
+        val now = System.currentTimeMillis()
+        val updated = cur.copy(
+            isDone = !cur.isDone,
+            isPending = true,
+            clientMutationId = UUID.randomUUID().toString(),
+            updatedAtEpochMs = now,
+        )
+        upsertNoteInternal(updated)
+        updated
+    }
+
     suspend fun trashNote(noteId: String) = mutex.withLock {
         val cur = querySingle("SELECT * FROM notes WHERE id = ?", noteId, ::readNote) ?: return@withLock
         val now = System.currentTimeMillis()
@@ -765,12 +940,14 @@ class DesktopSqliteStore(
         val list = mutableListOf<SyncReminderRecord>()
         conn.prepareStatement(
             """
-            SELECT * FROM reminders
-            WHERE is_deleted = 0
-              AND is_completed = 0
-              AND fired_at_desktop IS NULL
-              AND COALESCE(snoozed_until, trigger_at) <= ?
-            ORDER BY COALESCE(snoozed_until, trigger_at) ASC
+            SELECT r.* FROM reminders r
+            LEFT JOIN notes n ON n.id = r.note_id
+            WHERE r.is_deleted = 0
+              AND r.is_completed = 0
+              AND r.fired_at_desktop IS NULL
+              AND COALESCE(r.snoozed_until, r.trigger_at) <= ?
+              AND (r.note_id IS NULL OR (n.id IS NOT NULL AND n.is_done = 0 AND n.is_trashed = 0 AND n.is_deleted = 0))
+            ORDER BY COALESCE(r.snoozed_until, r.trigger_at) ASC
             """.trimIndent()
         ).use { ps ->
             ps.setLong(1, nowEpochMs)
@@ -979,10 +1156,10 @@ class DesktopSqliteStore(
             """
             INSERT INTO notes (
                 id, user_id, title, content_markdown, excerpt,
-                is_pinned, is_quick_access, has_todos, is_trashed, trashed_at,
+                is_pinned, is_quick_access, has_todos, is_done, is_trashed, trashed_at,
                 is_deleted, deleted_at, version, base_version,
                 client_mutation_id, is_pending, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 user_id = excluded.user_id,
                 title = excluded.title,
@@ -991,6 +1168,7 @@ class DesktopSqliteStore(
                 is_pinned = excluded.is_pinned,
                 is_quick_access = excluded.is_quick_access,
                 has_todos = excluded.has_todos,
+                is_done = excluded.is_done,
                 is_trashed = excluded.is_trashed,
                 trashed_at = excluded.trashed_at,
                 is_deleted = excluded.is_deleted,
@@ -1010,16 +1188,17 @@ class DesktopSqliteStore(
             ps.setInt(6, if (r.isPinned) 1 else 0)
             ps.setInt(7, if (r.isQuickAccess) 1 else 0)
             ps.setInt(8, if (r.hasTodos) 1 else 0)
-            ps.setInt(9, if (r.isTrashed) 1 else 0)
-            ps.setNullableLong(10, r.trashedAtEpochMs)
-            ps.setInt(11, if (r.isDeleted) 1 else 0)
-            ps.setNullableLong(12, r.deletedAtEpochMs)
-            ps.setInt(13, r.version)
-            ps.setInt(14, r.baseVersion)
-            ps.setNullableString(15, r.clientMutationId)
-            ps.setInt(16, if (r.isPending) 1 else 0)
-            ps.setLong(17, r.createdAtEpochMs)
-            ps.setLong(18, r.updatedAtEpochMs)
+            ps.setInt(9, if (r.isDone) 1 else 0)
+            ps.setInt(10, if (r.isTrashed) 1 else 0)
+            ps.setNullableLong(11, r.trashedAtEpochMs)
+            ps.setInt(12, if (r.isDeleted) 1 else 0)
+            ps.setNullableLong(13, r.deletedAtEpochMs)
+            ps.setInt(14, r.version)
+            ps.setInt(15, r.baseVersion)
+            ps.setNullableString(16, r.clientMutationId)
+            ps.setInt(17, if (r.isPending) 1 else 0)
+            ps.setLong(18, r.createdAtEpochMs)
+            ps.setLong(19, r.updatedAtEpochMs)
             ps.executeUpdate()
         }
     }
@@ -1210,6 +1389,7 @@ class DesktopSqliteStore(
         updatedAtEpochMs = rs.getLong("updated_at"),
     )
 
+
     private fun readNote(rs: ResultSet) = SyncNoteRecord(
         id = rs.getString("id"),
         userId = rs.getString("user_id"),
@@ -1219,6 +1399,7 @@ class DesktopSqliteStore(
         isPinned = rs.getInt("is_pinned") == 1,
         isQuickAccess = rs.getInt("is_quick_access") == 1,
         hasTodos = rs.getInt("has_todos") == 1,
+        isDone = rs.getInt("is_done") == 1,
         isTrashed = rs.getInt("is_trashed") == 1,
         trashedAtEpochMs = rs.getNullableLong("trashed_at"),
         isDeleted = rs.getInt("is_deleted") == 1,
@@ -1230,6 +1411,7 @@ class DesktopSqliteStore(
         createdAtEpochMs = rs.getLong("created_at"),
         updatedAtEpochMs = rs.getLong("updated_at"),
     )
+
 
     private fun readTag(rs: ResultSet) = SyncTagRecord(
         id = rs.getString("id"),
@@ -1246,6 +1428,7 @@ class DesktopSqliteStore(
         updatedAtEpochMs = rs.getLong("updated_at"),
     )
 
+
     private fun readReminder(rs: ResultSet) = SyncReminderRecord(
         id = rs.getString("id"),
         userId = rs.getString("user_id"),
@@ -1256,6 +1439,80 @@ class DesktopSqliteStore(
         firedAtAndroidEpochMs = rs.getNullableLong("fired_at_android"),
         firedAtDesktopEpochMs = rs.getNullableLong("fired_at_desktop"),
         snoozedUntilEpochMs = rs.getNullableLong("snoozed_until"),
+        isDeleted = rs.getInt("is_deleted") == 1,
+        deletedAtEpochMs = rs.getNullableLong("deleted_at"),
+        version = rs.getInt("version"),
+        baseVersion = rs.getInt("base_version"),
+        clientMutationId = rs.getString("client_mutation_id"),
+        isPending = rs.getInt("is_pending") == 1,
+        createdAtEpochMs = rs.getLong("created_at"),
+        updatedAtEpochMs = rs.getLong("updated_at"),
+    )
+
+    private fun upsertAttachmentInternal(r: SyncAttachmentRecord) {
+        conn.prepareStatement(
+            """
+            INSERT INTO attachments (
+                id, user_id, note_id, file_name, mime_type, size_bytes, sha256,
+                local_path, storage_path, upload_state, upload_error,
+                is_deleted, deleted_at, version, base_version,
+                client_mutation_id, is_pending, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                user_id = excluded.user_id,
+                note_id = excluded.note_id,
+                file_name = excluded.file_name,
+                mime_type = excluded.mime_type,
+                size_bytes = excluded.size_bytes,
+                sha256 = excluded.sha256,
+                local_path = COALESCE(excluded.local_path, attachments.local_path),
+                storage_path = COALESCE(excluded.storage_path, attachments.storage_path),
+                upload_state = excluded.upload_state,
+                upload_error = excluded.upload_error,
+                is_deleted = excluded.is_deleted,
+                deleted_at = excluded.deleted_at,
+                version = excluded.version,
+                base_version = excluded.base_version,
+                client_mutation_id = excluded.client_mutation_id,
+                is_pending = excluded.is_pending,
+                updated_at = excluded.updated_at
+            """.trimIndent()
+        ).use { ps ->
+            ps.setString(1, r.id)
+            ps.setNullableString(2, r.userId)
+            ps.setNullableString(3, r.noteId)
+            ps.setString(4, r.fileName)
+            ps.setString(5, r.mimeType)
+            ps.setLong(6, r.sizeBytes)
+            ps.setString(7, r.sha256)
+            ps.setNullableString(8, r.localPath)
+            ps.setNullableString(9, r.storagePath)
+            ps.setString(10, r.uploadState)
+            ps.setNullableString(11, r.uploadError)
+            ps.setInt(12, if (r.isDeleted) 1 else 0)
+            ps.setNullableLong(13, r.deletedAtEpochMs)
+            ps.setInt(14, r.version)
+            ps.setInt(15, r.baseVersion)
+            ps.setNullableString(16, r.clientMutationId)
+            ps.setInt(17, if (r.isPending) 1 else 0)
+            ps.setLong(18, r.createdAtEpochMs)
+            ps.setLong(19, r.updatedAtEpochMs)
+            ps.executeUpdate()
+        }
+    }
+
+    private fun readAttachment(rs: ResultSet) = SyncAttachmentRecord(
+        id = rs.getString("id"),
+        userId = rs.getString("user_id"),
+        noteId = rs.getString("note_id"),
+        fileName = rs.getString("file_name"),
+        mimeType = rs.getString("mime_type"),
+        sizeBytes = rs.getLong("size_bytes"),
+        sha256 = rs.getString("sha256"),
+        localPath = rs.getString("local_path"),
+        storagePath = rs.getString("storage_path"),
+        uploadState = rs.getString("upload_state"),
+        uploadError = rs.getString("upload_error"),
         isDeleted = rs.getInt("is_deleted") == 1,
         deletedAtEpochMs = rs.getNullableLong("deleted_at"),
         version = rs.getInt("version"),

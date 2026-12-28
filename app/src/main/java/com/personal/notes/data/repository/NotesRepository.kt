@@ -1,10 +1,12 @@
 package com.personal.notes.data.repository
 
+import com.personal.notes.data.attachments.ProcessedImageFile
 import com.personal.notes.data.backup.BackupManager
 import com.personal.notes.data.backup.FolioBackupBundle
 import com.personal.notes.data.backup.RestoreSummary
 import com.personal.notes.data.db.NotesDao
 import com.personal.notes.data.db.NotesDatabase
+import com.personal.notes.data.model.AttachmentEntity
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteFilterScope
 import com.personal.notes.data.model.NoteLinkCrossRef
@@ -74,6 +76,9 @@ class NotesRepository(
     private val _lastSyncError = MutableStateFlow<String?>(null)
     val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
 
+    private val _attachmentUploadStates = MutableStateFlow<Map<String, Pair<String, String?>>>(emptyMap())
+    val attachmentUploadStates: StateFlow<Map<String, Pair<String, String?>>> = _attachmentUploadStates.asStateFlow()
+
     private fun notifyLocalMutation() {
         onLocalMutation?.invoke()
     }
@@ -87,6 +92,10 @@ class NotesRepository(
                 prefs = preferencesRepository,
                 onNoteApplied = { reindexDerivedRelations(it) },
                 coversDir = coversDir,
+                attachmentsDir = coversDir?.parentFile?.resolve("attachments"),
+                onAttachmentUploadStateChanged = { id, state, err ->
+                    _attachmentUploadStates.value = _attachmentUploadStates.value + (id to (state to err))
+                },
             ),
             remote = remote,
             deviceLabel = deviceLabel,
@@ -113,6 +122,47 @@ class NotesRepository(
     fun observeNotebookIdsForNote(noteId: String): Flow<List<String>> = dao.observeNotebookIdsForNote(noteId)
     fun observeBacklinks(noteId: String): Flow<List<NoteEntity>> = dao.observeBacklinks(noteId)
     fun observeRemindersForNote(noteId: String): Flow<List<ReminderEntity>> = dao.observeRemindersForNote(noteId)
+    fun observeAllActiveAttachments(): Flow<List<AttachmentEntity>> = dao.observeAllActiveAttachments()
+    fun observeAttachmentsForNote(noteId: String): Flow<List<AttachmentEntity>> = dao.observeAttachmentsForNote(noteId)
+
+    suspend fun createImageAttachment(
+        noteId: String,
+        processed: ProcessedImageFile,
+    ): AttachmentEntity {
+        val now = System.currentTimeMillis()
+        val session = preferencesRepository.getSupabaseSession()
+        val entity = AttachmentEntity(
+            id = UUID.randomUUID().toString(),
+            userId = session?.userId,
+            noteId = noteId,
+            fileName = processed.fileName,
+            mimeType = processed.mimeType,
+            sizeBytes = processed.sizeBytes,
+            sha256 = processed.sha256,
+            localPath = processed.file.absolutePath,
+            storagePath = null,
+            syncStatus = SyncStatus.PENDING,
+            clientMutationId = UUID.randomUUID().toString(),
+            createdAt = now,
+            updatedAt = now,
+        )
+        dao.upsertAttachment(entity)
+        _attachmentUploadStates.value = _attachmentUploadStates.value + (entity.id to ("PENDING" to null))
+        notifyLocalMutation()
+        return entity
+    }
+
+    suspend fun softDeleteAttachment(attachmentId: String) {
+        dao.softDeleteAttachment(attachmentId, System.currentTimeMillis(), UUID.randomUUID().toString())
+        notifyLocalMutation()
+    }
+
+    suspend fun restoreAttachment(attachmentId: String) {
+        dao.restoreAttachment(attachmentId, System.currentTimeMillis(), UUID.randomUUID().toString())
+        notifyLocalMutation()
+    }
+
+    suspend fun getAttachmentById(attachmentId: String): AttachmentEntity? = dao.getAttachmentById(attachmentId)
     fun observeActiveReminders(): Flow<List<ReminderEntity>> = dao.observeActiveReminders()
 
     suspend fun getNoteById(noteId: String): NoteEntity? = dao.getNoteById(noteId)
@@ -442,6 +492,27 @@ class NotesRepository(
     suspend fun deleteReminder(reminderId: String) {
         dao.softDeleteReminder(reminderId, System.currentTimeMillis(), UUID.randomUUID().toString())
         notifyLocalMutation()
+    }
+
+    suspend fun getActiveRemindersForNoteOnce(noteId: String): List<ReminderEntity> =
+        dao.getActiveRemindersOnce().filter { it.noteId == noteId && !it.isCompleted && !it.isDeleted }
+
+    /**
+     * Marks a whole note done or not done without changing its text or checklist items.
+     * Saves with SyncStatus.PENDING so it syncs across devices (including offline).
+     */
+    suspend fun toggleNoteDone(noteId: String): NoteEntity? {
+        val existing = dao.getNoteById(noteId) ?: return null
+        if (existing.isTrashed || existing.isDeleted) return null
+        val updated = existing.copy(
+            isDone = !existing.isDone,
+            syncStatus = SyncStatus.PENDING,
+            clientMutationId = UUID.randomUUID().toString(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        dao.upsertNote(updated)
+        notifyLocalMutation()
+        return updated
     }
 
     // --- External Backup & Restore (survives uninstall) ---

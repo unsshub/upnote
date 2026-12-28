@@ -35,6 +35,7 @@ class PreferencesRepository(private val context: Context) {
         val DEFAULT_HEADING = stringPreferencesKey("default_heading")
         val COMPLETED_TODO_STYLE = stringPreferencesKey("completed_todo_style")
         val TYPEWRITER_MODE = booleanPreferencesKey("typewriter_mode")
+        val LARGE_IMAGES = booleanPreferencesKey("large_images")
         val NOTE_LIST_LAYOUT = stringPreferencesKey("note_list_layout")
         val SORT_FIELD = stringPreferencesKey("sort_field")
         val SORT_DIRECTION = stringPreferencesKey("sort_direction")
@@ -66,6 +67,7 @@ class PreferencesRepository(private val context: Context) {
                 runCatching { CompletedTodoStyle.valueOf(it) }.getOrNull()
             } ?: CompletedTodoStyle.STRIKETHROUGH,
             typewriterMode = prefs[Keys.TYPEWRITER_MODE] ?: false,
+            largeImages = prefs[Keys.LARGE_IMAGES] ?: false,
             noteListLayout = prefs[Keys.NOTE_LIST_LAYOUT]?.let {
                 runCatching { NoteListLayout.valueOf(it) }.getOrNull()
             } ?: NoteListLayout.LIST,
@@ -112,6 +114,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun updateTypewriterMode(enabled: Boolean) {
         context.dataStore.edit { it[Keys.TYPEWRITER_MODE] = enabled }
+    }
+
+    suspend fun updateLargeImages(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LARGE_IMAGES] = enabled }
     }
 
     suspend fun updateListLayout(layout: NoteListLayout) {

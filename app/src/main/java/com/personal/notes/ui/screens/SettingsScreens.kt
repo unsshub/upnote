@@ -305,6 +305,25 @@ fun AppearanceSettingsScreen(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = NoteSpacing.md)) {
+                    Text("Large images", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Show images and screenshots at original size (shrunk to fit width, never upscaled). Remembered on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.textMuted,
+                    )
+                }
+                Switch(
+                    checked = prefs.largeImages,
+                    onCheckedChange = { appViewModel.updateLargeImages(it) },
+                )
+            }
+
             Surface(
                 color = cs.surface,
                 shape = MaterialTheme.shapes.medium,

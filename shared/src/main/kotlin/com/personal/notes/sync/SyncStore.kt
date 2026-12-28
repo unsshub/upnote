@@ -53,6 +53,14 @@ interface SyncStore {
     suspend fun setLocalNotebookCoverPath(notebookId: String, localPath: String?) {}
     suspend fun saveDownloadedNotebookCover(notebookId: String, remotePath: String, bytes: ByteArray): String? = null
 
+    suspend fun getPendingAttachments(): List<SyncAttachmentRecord> = emptyList()
+    suspend fun getAllAttachments(): List<SyncAttachmentRecord> = emptyList()
+    suspend fun getLocalAttachment(id: String): SyncAttachmentRecord? = null
+    suspend fun saveAttachmentMutationId(id: String, mutationId: String) {}
+    suspend fun setAttachmentUploadState(id: String, state: String, error: String? = null) {}
+    suspend fun upsertAttachmentFromSync(record: SyncAttachmentRecord, markPending: Boolean = false) {}
+    suspend fun saveDownloadedAttachment(attachmentId: String, remotePath: String, bytes: ByteArray): String? = null
+
     suspend fun <T> runInTransaction(block: suspend () -> T): T
 }
 
@@ -65,6 +73,8 @@ interface SyncRemoteBackend {
     ): PushResult<SyncNoteRecord>
     suspend fun pushTag(tag: SyncTagRecord, mutationId: String): PushResult<SyncTagRecord>
     suspend fun pushReminder(reminder: SyncReminderRecord, mutationId: String): PushResult<SyncReminderRecord>
+    suspend fun pushAttachment(attachment: SyncAttachmentRecord, mutationId: String): PushResult<SyncAttachmentRecord> =
+        PushResult(PushStatus.APPLIED, attachment)
     suspend fun pullChanges(sinceSeq: Long, pageLimit: Int = 200): PullChangesPage
 
     suspend fun uploadCover(remotePath: String, bytes: ByteArray, contentType: String): Boolean = false

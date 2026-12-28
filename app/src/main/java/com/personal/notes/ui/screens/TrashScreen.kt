@@ -36,9 +36,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.personal.notes.data.model.AttachmentEntity
 import com.personal.notes.data.model.NoteEntity
 import com.personal.notes.data.model.NoteListLayout
 import com.personal.notes.ui.components.EmptyStateView
+import com.personal.notes.ui.components.FullSizeImageLightboxDialog
 import com.personal.notes.ui.components.NoteCardItem
 import com.personal.notes.ui.state.NotesAppViewModel
 import com.personal.notes.ui.theme.LocalNoteColors
@@ -87,6 +89,9 @@ fun TrashScreen(
                     .padding(padding),
             )
         } else {
+            val allAttachmentsById by appViewModel.allAttachmentsById.collectAsState()
+            val prefs by appViewModel.preferences.collectAsState()
+            var viewingAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -97,10 +102,23 @@ fun TrashScreen(
                         note = note,
                         layout = NoteListLayout.LIST,
                         isSelected = false,
+                        attachmentsById = allAttachmentsById,
+                        onTapAttachment = { viewingAttachment = it },
+                        largeImages = prefs.largeImages,
                         onClick = { previewNote = note },
                         onLongClick = { previewNote = note },
                     )
                 }
+            }
+            viewingAttachment?.let { att ->
+                FullSizeImageLightboxDialog(
+                    attachment = att,
+                    uploadState = if (att.syncStatus == com.personal.notes.data.model.SyncStatus.SYNCED) "SYNCED" else "PENDING",
+                    uploadError = null,
+                    onDismiss = { viewingAttachment = null },
+                    onRetryUpload = { viewingAttachment = null },
+                    onRemoveFromTask = { viewingAttachment = null },
+                )
             }
         }
     }

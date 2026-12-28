@@ -131,6 +131,7 @@ create table if not exists notes (
   is_pinned boolean not null default false,
   is_quick_access boolean not null default false,
   has_todos boolean not null default false,
+  is_done boolean not null default false,
   is_trashed boolean not null default false,
   trashed_at timestamptz,
   is_deleted boolean not null default false,
@@ -498,7 +499,8 @@ create or replace function push_note(
   p_trashed_at timestamptz,
   p_is_deleted boolean,
   p_deleted_at timestamptz,
-  p_notebook_ids uuid[]
+  p_notebook_ids uuid[],
+  p_is_done boolean default false
 )
 returns jsonb
 language plpgsql
@@ -533,6 +535,7 @@ begin
       is_pinned = p_is_pinned,
       is_quick_access = p_is_quick_access,
       has_todos = p_has_todos,
+      is_done = coalesce(p_is_done, false),
       is_trashed = p_is_trashed,
       trashed_at = case when p_is_trashed then coalesce(p_trashed_at, now()) else null end,
       is_deleted = p_is_deleted,
@@ -543,11 +546,11 @@ begin
   else
     insert into notes (
       id, user_id, title, content_markdown, excerpt,
-      is_pinned, is_quick_access, has_todos,
+      is_pinned, is_quick_access, has_todos, is_done,
       is_trashed, trashed_at, is_deleted, deleted_at, version
     ) values (
       p_id, uid, p_title, p_content_markdown, p_excerpt,
-      p_is_pinned, p_is_quick_access, p_has_todos,
+      p_is_pinned, p_is_quick_access, p_has_todos, coalesce(p_is_done, false),
       p_is_trashed, case when p_is_trashed then coalesce(p_trashed_at, now()) else null end,
       p_is_deleted, case when p_is_deleted then coalesce(p_deleted_at, now()) else null end,
       1
@@ -722,6 +725,78 @@ begin
 end;
 $$;
 
+-- Push Attachment (idempotent + advisory-locked metadata sync for folio-media files)
+create or replace function push_attachment(
+  p_id uuid,
+  p_mutation_id uuid,
+  p_base_version integer,
+  p_note_id uuid,
+  p_file_name text,
+  p_mime_type text,
+  p_size_bytes bigint,
+  p_sha256 text,
+  p_storage_path text,
+  p_is_deleted boolean,
+  p_deleted_at timestamptz
+)
+returns jsonb
+language plpgsql
+security invoker
+as $$
+declare
+  uid uuid := auth.uid();
+  existing_mut sync_applied_mutations%rowtype;
+  existing_row attachments%rowtype;
+  saved_row attachments%rowtype;
+begin
+  if uid is null then raise exception 'Not authenticated'; end if;
+  perform pg_advisory_xact_lock(hashtext(uid::text));
+
+  select * into existing_mut from sync_applied_mutations
+    where user_id = uid and mutation_id = p_mutation_id;
+  if found then
+    select * into saved_row from attachments where id = p_id and user_id = uid;
+    return jsonb_build_object('status', 'ALREADY_APPLIED', 'server_row', to_jsonb(saved_row));
+  end if;
+
+  select * into existing_row from attachments where id = p_id and user_id = uid;
+  if found then
+    if existing_row.version <> p_base_version then
+      return jsonb_build_object('status', 'CONFLICT', 'server_row', to_jsonb(existing_row));
+    end if;
+    update attachments set
+      note_id = p_note_id,
+      file_name = p_file_name,
+      mime_type = p_mime_type,
+      size_bytes = p_size_bytes,
+      sha256 = p_sha256,
+      storage_path = p_storage_path,
+      is_deleted = p_is_deleted,
+      deleted_at = case when p_is_deleted then coalesce(p_deleted_at, now()) else null end,
+      version = existing_row.version + 1
+    where id = p_id and user_id = uid
+    returning * into saved_row;
+  else
+    insert into attachments (
+      id, user_id, note_id, file_name, mime_type, size_bytes,
+      sha256, storage_path, is_deleted, deleted_at, version
+    ) values (
+      p_id, uid, p_note_id, p_file_name, p_mime_type, p_size_bytes,
+      p_sha256, p_storage_path, p_is_deleted,
+      case when p_is_deleted then coalesce(p_deleted_at, now()) else null end,
+      1
+    ) returning * into saved_row;
+  end if;
+
+  insert into sync_applied_mutations (user_id, mutation_id, entity_type, entity_id, result_version)
+    values (uid, p_mutation_id, 'attachment', saved_row.id, saved_row.version);
+  insert into sync_change_log (user_id, entity_type, entity_id)
+    values (uid, 'attachment', saved_row.id);
+
+  return jsonb_build_object('status', 'APPLIED', 'server_row', to_jsonb(saved_row));
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 13. Cursor-Based Paginated Pull RPC (no timestamp-only pulling)
 -- ---------------------------------------------------------------------------
@@ -850,8 +925,9 @@ from anon;
 
 grant execute on function
   public.push_notebook(uuid, uuid, integer, uuid, text, text, text, text, integer, boolean, timestamptz),
-  public.push_note(uuid, uuid, integer, text, text, text, boolean, boolean, boolean, boolean, timestamptz, boolean, timestamptz, uuid[]),
+  public.push_note(uuid, uuid, integer, text, text, text, boolean, boolean, boolean, boolean, timestamptz, boolean, timestamptz, uuid[], boolean),
   public.push_tag(uuid, uuid, integer, text, boolean, boolean, timestamptz),
   public.push_reminder(uuid, uuid, integer, uuid, text, timestamptz, boolean, timestamptz, timestamptz, timestamptz, boolean, timestamptz),
+  public.push_attachment(uuid, uuid, integer, uuid, text, text, bigint, text, text, boolean, timestamptz),
   public.pull_changes(bigint, integer)
 to authenticated;

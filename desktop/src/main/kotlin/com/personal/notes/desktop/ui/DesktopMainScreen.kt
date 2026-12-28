@@ -1,8 +1,14 @@
 package com.personal.notes.desktop.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,16 +39,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FormatBold
@@ -52,9 +65,12 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Star
@@ -72,6 +88,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -82,6 +99,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,25 +107,43 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.notes.desktop.DesktopAppController
 import com.personal.notes.desktop.DesktopScope
 import com.personal.notes.desktop.DesktopUiState
 import com.personal.notes.desktop.data.DesktopMarkdownUtils
+import com.personal.notes.sync.ChecklistEditorLogic
 import com.personal.notes.sync.NotebookCoverDefaults
+import kotlin.math.roundToInt
 import com.personal.notes.sync.ReminderScheduleParseResult
 import com.personal.notes.sync.ReminderScheduleParser
 import com.personal.notes.sync.ServerClockSync
+import com.personal.notes.sync.SyncAttachmentRecord
 import com.personal.notes.sync.SyncNoteRecord
 import com.personal.notes.sync.SyncNotebookRecord
 import com.personal.notes.sync.SyncReminderRecord
+import com.personal.notes.sync.TaskAttachmentParser
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDateTime
@@ -120,10 +156,59 @@ private val inputDateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:
 private fun formatEpoch(epochMs: Long): String =
     Instant.ofEpochMilli(ServerClockSync.trueUtcToDeviceRtcMs(epochMs)).atZone(ZoneId.systemDefault()).format(timeFormatter)
 
+private data class DesktopShortcutEntry(
+    val action: String,
+    val keys: String,
+)
+
+private const val CHECKLIST_SHORTCUT_LABEL = "Ctrl+Shift+C"
+
+private val DesktopShortcuts = listOf(
+    DesktopShortcutEntry("New note", "Ctrl+N"),
+    DesktopShortcutEntry("Sync now", "Ctrl+S"),
+    DesktopShortcutEntry("Toggle checklist", CHECKLIST_SHORTCUT_LABEL),
+    DesktopShortcutEntry("Paste screenshot into task", "Ctrl+V"),
+    DesktopShortcutEntry("Quick task at line start", "[]"),
+    DesktopShortcutEntry("New task / end checklist", "Enter"),
+)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun DesktopMainScreen(controller: DesktopAppController) {
+private fun DesktopHoverTooltip(
+    text: String,
+    content: @Composable () -> Unit,
+) {
+    TooltipArea(
+        tooltip = {
+            Surface(
+                color = MaterialTheme.colorScheme.inverseSurface,
+                shape = RoundedCornerShape(6.dp),
+                shadowElevation = 4.dp,
+            ) {
+                Text(
+                    text = text,
+                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                )
+            }
+        },
+        delayMillis = 300,
+        tooltipPlacement = TooltipPlacement.CursorPoint(
+            alignment = Alignment.BottomEnd,
+        ),
+        content = content,
+    )
+}
+
+@Composable
+fun DesktopMainScreen(
+    controller: DesktopAppController,
+    checklistToggleTrigger: Int = 0,
+) {
     val state by controller.state.collectAsState()
     var showAuthDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     var showNotebookDialog by remember { mutableStateOf(false) }
     var editingNotebook by remember { mutableStateOf<SyncNotebookRecord?>(null) }
     var editingReminder by remember { mutableStateOf<SyncReminderRecord?>(null) }
@@ -159,6 +244,7 @@ fun DesktopMainScreen(controller: DesktopAppController) {
                         },
                         onDeleteNotebook = controller::deleteNotebook,
                         onOpenAuth = { showAuthDialog = true },
+                        onOpenSettings = { showSettingsDialog = true },
                         onToggleTheme = controller::toggleDarkMode,
                     )
 
@@ -186,8 +272,11 @@ fun DesktopMainScreen(controller: DesktopAppController) {
                             state = state,
                             onSearchChange = controller::setSearchQuery,
                             onCycleSort = controller::cycleSortMode,
+                            onToggleLargeImages = controller::toggleLargeImages,
                             onCreateNote = controller::createNewNote,
                             onSelectNote = controller::selectNote,
+                            onToggleNoteDone = controller::toggleNoteDone,
+                            onTrashNoteWithUndo = controller::trashNoteWithUndo,
                             onToggleReminder = controller::toggleReminderCompleted,
                             onEditReminder = { editingReminder = it },
                             onSnoozeReminder = controller::snoozeReminder,
@@ -202,6 +291,7 @@ fun DesktopMainScreen(controller: DesktopAppController) {
                         // 3. Right Editor Pane
                         EditorPane(
                             state = state,
+                            checklistToggleTrigger = checklistToggleTrigger,
                             showInfoPanel = showRightInfoPanel,
                             showRemindersPanel = showRightRemindersPanel,
                             onToggleInfoPanel = {
@@ -224,8 +314,50 @@ fun DesktopMainScreen(controller: DesktopAppController) {
                             onSnoozeReminder = controller::snoozeReminder,
                             onToggleReminder = controller::toggleReminderCompleted,
                             onDeleteReminder = controller::deleteReminder,
+                            onAttachImageFile = controller::attachImageFileToTask,
+                            onPasteClipboardImage = { nId, lineIdx ->
+                                controller.pasteClipboardImageToTask(nId, lineIdx)
+                            },
+                            onRemoveAttachment = controller::removeAttachmentFromTask,
+                            onToggleLargeImages = controller::toggleLargeImages,
+                            onRetrySync = { controller.syncNow() },
                             onOpenNote = controller::selectNote,
                         )
+                    }
+                }
+
+                // Undo banner after moving a note to Trash from any list view (visible >= 5s)
+                state.pendingTrashedNoteUndo?.let { trashedNote ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.inverseSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = "Moved \"${trashedNote.title.ifBlank { "Untitled Note" }}\" to Trash",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { controller.undoTrashNote() }) {
+                                    Text(
+                                        "Undo",
+                                        color = MaterialTheme.colorScheme.inversePrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                TextButton(onClick = { controller.dismissTrashUndo() }) {
+                                    Text("Dismiss", color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f))
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -247,6 +379,16 @@ fun DesktopMainScreen(controller: DesktopAppController) {
                     controller.signOut()
                     showAuthDialog = false
                 },
+            )
+        }
+
+        if (showSettingsDialog) {
+            DesktopSettingsDialog(
+                darkMode = state.darkMode,
+                largeImages = state.largeImages,
+                onToggleDarkMode = controller::toggleDarkMode,
+                onToggleLargeImages = controller::toggleLargeImages,
+                onDismiss = { showSettingsDialog = false },
             )
         }
 
@@ -290,6 +432,7 @@ private fun SidebarPane(
     onEditNotebook: (SyncNotebookRecord) -> Unit,
     onDeleteNotebook: (String) -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenSettings: () -> Unit,
     onToggleTheme: () -> Unit,
 ) {
     val ext = LocalDesktopColors.current
@@ -491,12 +634,24 @@ private fun SidebarPane(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            IconButton(onClick = onToggleTheme, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = if (state.darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                    contentDescription = "Toggle theme",
-                    modifier = Modifier.size(18.dp),
-                )
+            DesktopHoverTooltip("Settings & shortcuts") {
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = ext.textMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            DesktopHoverTooltip(if (state.darkMode) "Switch to light theme" else "Switch to dark theme") {
+                IconButton(onClick = onToggleTheme, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (state.darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = "Toggle theme",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }
@@ -540,8 +695,11 @@ private fun MiddleListPane(
     state: DesktopUiState,
     onSearchChange: (String) -> Unit,
     onCycleSort: () -> Unit,
+    onToggleLargeImages: () -> Unit,
     onCreateNote: () -> Unit,
     onSelectNote: (String) -> Unit,
+    onToggleNoteDone: (String) -> Unit,
+    onTrashNoteWithUndo: (String) -> Unit,
     onToggleReminder: (String, Boolean) -> Unit,
     onEditReminder: (SyncReminderRecord) -> Unit,
     onSnoozeReminder: (String, Long) -> Unit,
@@ -549,6 +707,7 @@ private fun MiddleListPane(
     onAddStandaloneReminder: (String, Long) -> Unit,
 ) {
     val ext = LocalDesktopColors.current
+    var viewingListAttachment by remember { mutableStateOf<SyncAttachmentRecord?>(null) }
     Column(
         modifier = Modifier
             .width(310.dp)
@@ -579,11 +738,25 @@ private fun MiddleListPane(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onCycleSort, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Rounded.Sort, contentDescription = "Sort: ${state.sortMode.label}", modifier = Modifier.size(18.dp))
+            DesktopHoverTooltip(if (state.largeImages) "Large images: On (click for thumbnails)" else "Large images: Off (click for original size)") {
+                IconButton(onClick = onToggleLargeImages, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        Icons.Rounded.PhotoSizeSelectLarge,
+                        contentDescription = "Toggle large images",
+                        tint = if (state.largeImages) MaterialTheme.colorScheme.primary else ext.textMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
-            IconButton(onClick = onCreateNote, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Rounded.Add, contentDescription = "New note", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            DesktopHoverTooltip("Sort: ${state.sortMode.label}") {
+                IconButton(onClick = onCycleSort, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Rounded.Sort, contentDescription = "Sort: ${state.sortMode.label}", modifier = Modifier.size(18.dp))
+                }
+            }
+            DesktopHoverTooltip("New note (Ctrl+N)") {
+                IconButton(onClick = onCreateNote, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Rounded.Add, contentDescription = "New note", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
             }
         }
 
@@ -652,73 +825,233 @@ private fun MiddleListPane(
                     NoteListCard(
                         note = note,
                         selected = isSelected,
+                        attachmentsById = state.allAttachmentsById,
+                        largeImages = state.largeImages,
                         onClick = { onSelectNote(note.id) },
+                        onClickAttachment = { att -> viewingListAttachment = att },
+                        onToggleDone = if (note.isTrashed) null else { { onToggleNoteDone(note.id) } },
+                        onTrashNote = if (note.isTrashed) null else { { onTrashNoteWithUndo(note.id) } },
                     )
                 }
             }
         }
     }
+
+    viewingListAttachment?.let { att ->
+        DesktopImageLightboxDialog(
+            attachment = att,
+            onDismiss = { viewingListAttachment = null },
+            onRetryUpload = { viewingListAttachment = null },
+            onRemove = {
+                viewingListAttachment = null
+                att.noteId?.let(onSelectNote)
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun NoteListCard(
     note: SyncNoteRecord,
     selected: Boolean,
+    attachmentsById: Map<String, SyncAttachmentRecord> = emptyMap(),
+    largeImages: Boolean = false,
     onClick: () -> Unit,
+    onClickAttachment: (SyncAttachmentRecord) -> Unit = {},
+    onToggleDone: (() -> Unit)? = null,
+    onTrashNote: (() -> Unit)? = null,
 ) {
     val ext = LocalDesktopColors.current
-    Column(
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    var contextMenuExpanded by remember(note.id) { mutableStateOf(false) }
+
+    val cleanExcerpt = remember(note.id, note.excerpt) {
+        note.excerpt.replace(Regex("""!\[[^\]\n]*]\(folio-att://[A-Za-z0-9_-]{8,64}\)"""), "").trim()
+    }
+    val tasksWithImages = remember(note.id, note.contentMarkdown, attachmentsById) {
+        DesktopMarkdownUtils.extractChecklistItems(note.contentMarkdown).mapNotNull { item ->
+            val parsed = TaskAttachmentParser.parseTaskLine(item.text)
+            val activeIds = parsed.attachmentIds.filter { id ->
+                val att = attachmentsById[id]
+                att != null && !att.isDeleted
+            }
+            if (activeIds.isEmpty()) null else Triple(item, parsed.displayText, activeIds)
+        }
+    }
+    val noteLinks = remember(note.id, note.contentMarkdown) {
+        TaskAttachmentParser.extractSafeWebUrls(note.contentMarkdown).take(2)
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface)
-            .border(
-                width = 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else ext.border.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(8.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(10.dp),
+            .hoverable(interactionSource)
+            .then(
+                if (onToggleDone != null || onTrashNote != null) {
+                    Modifier.onPointerEvent(PointerEventType.Press) { event ->
+                        if (event.buttons.isSecondaryPressed) {
+                            contextMenuExpanded = true
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                } else Modifier,
+            ),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (note.isPinned) {
-                Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(4.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface)
+                .border(
+                    width = 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else ext.border.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(8.dp),
+                )
+                .clickable(onClick = onClick)
+                .padding(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onToggleDone != null) {
+                    DesktopHoverTooltip(if (note.isDone) "Mark not done" else "Mark done") {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onToggleDone),
+                        ) {
+                            Icon(
+                                imageVector = if (note.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = if (note.isDone) "Mark note not done" else "Mark note done",
+                                tint = if (note.isDone) MaterialTheme.colorScheme.primary else ext.textMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                } else if (note.isDone) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Done",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                if (note.isPinned) {
+                    Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    text = note.title.ifBlank { "Untitled Note" },
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        textDecoration = if (note.isDone) TextDecoration.LineThrough else TextDecoration.None,
+                    ),
+                    color = if (note.isDone) ext.textMuted else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onTrashNote != null && isHovered) {
+                    DesktopHoverTooltip("Move to Trash") {
+                        IconButton(
+                            onClick = onTrashNote,
+                            modifier = Modifier.size(22.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Move to Trash",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                }
+                if (note.isPending) {
+                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier.size(7.dp).clip(CircleShape).background(ext.warning),
+                    )
+                }
             }
-            Text(
-                text = note.title.ifBlank { "Untitled Note" },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (note.isPending) {
-                Box(
-                    modifier = Modifier.size(7.dp).clip(CircleShape).background(ext.warning),
+            if (cleanExcerpt.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = cleanExcerpt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ext.textMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (tasksWithImages.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                tasksWithImages.take(3).forEach { (item, label, activeIds) ->
+                    Text(
+                        text = "${if (item.checked) "☑" else "☐"} ${label.ifBlank { "Task" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    DesktopTaskImageRow(
+                        attachmentIds = activeIds,
+                        attachmentsById = attachmentsById,
+                        onClickImage = onClickAttachment,
+                        thumbSize = 40.dp,
+                        startPadding = 0.dp,
+                        largeImages = largeImages,
+                    )
+                }
+            }
+            if (noteLinks.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                DesktopTaskLinksColumn(
+                    links = noteLinks,
+                    startPadding = 0.dp,
+                    fetchPreviews = false,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = formatEpoch(note.updatedAtEpochMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted,
+                )
+                if (note.hasTodos) {
+                    Text("• Tasks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
-        if (note.excerpt.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = note.excerpt,
-                style = MaterialTheme.typography.bodySmall,
-                color = ext.textMuted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = formatEpoch(note.updatedAtEpochMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = ext.textMuted,
-            )
-            if (note.hasTodos) {
-                Text("• Tasks", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+
+        if (onToggleDone != null || onTrashNote != null) {
+            DropdownMenu(
+                expanded = contextMenuExpanded,
+                onDismissRequest = { contextMenuExpanded = false },
+            ) {
+                if (onToggleDone != null) {
+                    DropdownMenuItem(
+                        text = { Text(if (note.isDone) "Mark not done" else "Mark done") },
+                        onClick = {
+                            contextMenuExpanded = false
+                            onToggleDone()
+                        },
+                    )
+                }
+                if (onTrashNote != null) {
+                    DropdownMenuItem(
+                        text = { Text("Move to Trash", color = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            contextMenuExpanded = false
+                            onTrashNote()
+                        },
+                    )
+                }
             }
         }
     }
@@ -784,6 +1117,7 @@ private fun RemindersScopeList(
 @Composable
 private fun EditorPane(
     state: DesktopUiState,
+    checklistToggleTrigger: Int,
     showInfoPanel: Boolean,
     showRemindersPanel: Boolean,
     onToggleInfoPanel: () -> Unit,
@@ -800,6 +1134,11 @@ private fun EditorPane(
     onSnoozeReminder: (String, Long) -> Unit,
     onToggleReminder: (String, Boolean) -> Unit,
     onDeleteReminder: (String) -> Unit,
+    onAttachImageFile: (String, Int, java.io.File) -> Unit,
+    onPasteClipboardImage: (String, Int) -> Unit,
+    onRemoveAttachment: (String, Int, String) -> Unit,
+    onToggleLargeImages: () -> Unit,
+    onRetrySync: () -> Unit,
     onOpenNote: (String) -> Unit,
 ) {
     val note = state.selectedNote
@@ -813,29 +1152,58 @@ private fun EditorPane(
     }
 
     var titleText by remember(note.id) { mutableStateOf(note.title) }
-    var bodyText by remember(note.id) { mutableStateOf(note.contentMarkdown) }
+    var bodyValue by remember(note.id) {
+        mutableStateOf(TextFieldValue(note.contentMarkdown, TextRange(note.contentMarkdown.length)))
+    }
+    val bodyText = bodyValue.text
     var lastSavedTitle by remember(note.id) { mutableStateOf(note.title) }
     var lastSavedBody by remember(note.id) { mutableStateOf(note.contentMarkdown) }
     var notebookMenuExpanded by remember { mutableStateOf(false) }
+    var viewingAttachment by remember(note.id) { mutableStateOf<Pair<Int, SyncAttachmentRecord>?>(null) }
+    var lastHandledChecklistTrigger by remember(note.id) { mutableStateOf(checklistToggleTrigger) }
+    val attachmentsById = remember(state.selectedNoteAttachments) {
+        state.selectedNoteAttachments.associateBy { it.id }
+    }
+
+    fun applyChecklistToggle() {
+        if (note.isTrashed) return
+        val res = ChecklistEditorLogic.toggleChecklistOnSelection(
+            text = bodyValue.text,
+            selectionStart = bodyValue.selection.start,
+            selectionEnd = bodyValue.selection.end,
+        )
+        bodyValue = TextFieldValue(
+            text = res.text,
+            selection = TextRange(res.selectionStart, res.selectionEnd),
+        )
+    }
+
+    LaunchedEffect(checklistToggleTrigger, note.id) {
+        if (checklistToggleTrigger != lastHandledChecklistTrigger) {
+            lastHandledChecklistTrigger = checklistToggleTrigger
+            applyChecklistToggle()
+        }
+    }
 
     // Refresh editor when a remote pull updates this note, ONLY if the user has no unsaved typing
     LaunchedEffect(note.id, note.version, note.updatedAtEpochMs) {
-        val hasUnsavedLocalTyping = titleText != lastSavedTitle || bodyText != lastSavedBody
-        if (!hasUnsavedLocalTyping && (titleText != note.title || bodyText != note.contentMarkdown)) {
+        val hasUnsavedLocalTyping = titleText != lastSavedTitle || bodyValue.text != lastSavedBody
+        if (!hasUnsavedLocalTyping && (titleText != note.title || bodyValue.text != note.contentMarkdown)) {
             titleText = note.title
-            bodyText = note.contentMarkdown
+            val clamped = bodyValue.selection.start.coerceIn(0, note.contentMarkdown.length)
+            bodyValue = TextFieldValue(note.contentMarkdown, TextRange(clamped))
             lastSavedTitle = note.title
             lastSavedBody = note.contentMarkdown
         }
     }
 
     // 350ms debounced auto-save
-    LaunchedEffect(note.id, titleText, bodyText) {
-        if (titleText != lastSavedTitle || bodyText != lastSavedBody) {
+    LaunchedEffect(note.id, titleText, bodyValue.text) {
+        if (titleText != lastSavedTitle || bodyValue.text != lastSavedBody) {
             delay(350L)
-            onSaveContent(note.id, titleText, bodyText)
+            onSaveContent(note.id, titleText, bodyValue.text)
             lastSavedTitle = titleText
-            lastSavedBody = bodyText
+            lastSavedBody = bodyValue.text
         }
     }
 
@@ -925,28 +1293,46 @@ private fun EditorPane(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ToolbarChip("H1") { bodyText = appendSnippet(bodyText, "# ") }
-                    ToolbarChip("H2") { bodyText = appendSnippet(bodyText, "## ") }
-                    IconButton(onClick = { bodyText = appendSnippet(bodyText, "**bold**") }, modifier = Modifier.size(32.dp)) {
+                    ToolbarChip("H1") { bodyValue = appendSnippetValue(bodyValue, "# ") }
+                    ToolbarChip("H2") { bodyValue = appendSnippetValue(bodyValue, "## ") }
+                    IconButton(onClick = { bodyValue = appendSnippetValue(bodyValue, "**bold**") }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Rounded.FormatBold, contentDescription = "Bold", modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = { bodyText = appendSnippet(bodyText, "*italic*") }, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = { bodyValue = appendSnippetValue(bodyValue, "*italic*") }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Rounded.FormatItalic, contentDescription = "Italic", modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = { bodyText = appendSnippet(bodyText, "- [ ] ") }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.CheckBox, contentDescription = "Checklist", modifier = Modifier.size(18.dp))
+                    DesktopHoverTooltip("Checklist ($CHECKLIST_SHORTCUT_LABEL)") {
+                        IconButton(onClick = { applyChecklistToggle() }, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Rounded.CheckBox,
+                                contentDescription = "Checklist ($CHECKLIST_SHORTCUT_LABEL)",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
-                    IconButton(onClick = { bodyText = appendSnippet(bodyText, "- ") }, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = { bodyValue = appendSnippetValue(bodyValue, "- ") }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = "List", modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = { bodyText = appendSnippet(bodyText, "> ") }, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = { bodyValue = appendSnippetValue(bodyValue, "> ") }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Rounded.FormatQuote, contentDescription = "Quote", modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = { bodyText = appendSnippet(bodyText, "```\n\n```") }, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = { bodyValue = appendSnippetValue(bodyValue, "```\n\n```") }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Rounded.Code, contentDescription = "Code block", modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = { bodyText = appendSnippet(bodyText, "[[Note Title]]") }, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = { bodyValue = appendSnippetValue(bodyValue, "[[Note Title]]") }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Rounded.Link, contentDescription = "Wikilink", modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    DesktopHoverTooltip(if (state.largeImages) "Large images: On" else "Large images: Off") {
+                        IconButton(onClick = onToggleLargeImages, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Rounded.PhotoSizeSelectLarge,
+                                contentDescription = "Toggle large images",
+                                tint = if (state.largeImages) MaterialTheme.colorScheme.primary else ext.textMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = ext.border.copy(alpha = 0.6f))
@@ -1018,47 +1404,132 @@ private fun EditorPane(
                             )
                             Spacer(Modifier.height(4.dp))
                             checklist.forEach { item ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            bodyText = DesktopMarkdownUtils.toggleChecklistLine(bodyText, item.lineIndex)
+                                val parsedRefs = remember(item.text) { TaskAttachmentParser.parseTaskLine(item.text) }
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                val toggled = ChecklistEditorLogic.toggleTaskChecked(bodyValue.text, item.lineIndex)
+                                                bodyValue = bodyValue.copy(text = toggled)
+                                            }
+                                            .padding(vertical = 2.dp),
+                                    ) {
+                                        Checkbox(
+                                            checked = item.checked,
+                                            onCheckedChange = {
+                                                val toggled = ChecklistEditorLogic.toggleTaskChecked(bodyValue.text, item.lineIndex)
+                                                bodyValue = bodyValue.copy(text = toggled)
+                                            },
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = parsedRefs.displayText.ifBlank { "(task)" },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
+                                            color = if (item.checked) ext.textMuted else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                val chosen = pickNotebookCoverFile()
+                                                if (chosen != null) onAttachImageFile(note.id, item.lineIndex, chosen)
+                                            },
+                                            modifier = Modifier.size(26.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.AddPhotoAlternate,
+                                                contentDescription = "Add image to task",
+                                                tint = ext.textMuted,
+                                                modifier = Modifier.size(16.dp),
+                                            )
                                         }
-                                        .padding(vertical = 2.dp),
-                                ) {
-                                    Checkbox(
-                                        checked = item.checked,
-                                        onCheckedChange = {
-                                            bodyText = DesktopMarkdownUtils.toggleChecklistLine(bodyText, item.lineIndex)
-                                        },
-                                        modifier = Modifier.size(24.dp),
+                                        IconButton(
+                                            onClick = { onPasteClipboardImage(note.id, item.lineIndex) },
+                                            modifier = Modifier.size(26.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.ContentPaste,
+                                                contentDescription = "Paste screenshot from clipboard",
+                                                tint = ext.textMuted,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                    }
+                                    DesktopTaskImageRow(
+                                        attachmentIds = parsedRefs.attachmentIds,
+                                        attachmentsById = attachmentsById,
+                                        onClickImage = { att -> viewingAttachment = item.lineIndex to att },
+                                        onRetryUpload = onRetrySync,
+                                        largeImages = state.largeImages,
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = item.text,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
-                                        color = if (item.checked) ext.textMuted else MaterialTheme.colorScheme.onSurface,
-                                    )
+                                    DesktopTaskLinksColumn(links = parsedRefs.links)
                                 }
                             }
                         }
                     }
                 }
 
-                // Markdown Body Field
-                Box(modifier = Modifier.fillMaxWidth().height(520.dp)) {
+                // Clickable links found elsewhere in the note body (keeps URL text editable in editor)
+                val bodyOnlyLinks = remember(bodyText, checklist) {
+                    val taskUrls = checklist.flatMap { TaskAttachmentParser.parseTaskLine(it.text).links }
+                        .map { it.url }
+                        .toSet()
+                    TaskAttachmentParser.extractSafeWebUrls(bodyText).filterNot { it.url in taskUrls }
+                }
+                if (bodyOnlyLinks.isNotEmpty() && !note.isTrashed) {
+                    DesktopTaskLinksColumn(
+                        links = bodyOnlyLinks,
+                        startPadding = 0.dp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                // Markdown Body Field with real clickable checkboxes instead of raw brackets
+                val checklistPrefixes = remember(bodyValue.text) {
+                    ChecklistEditorLogic.findChecklistPrefixes(bodyValue.text)
+                }
+                val checklistVisualTransformation = remember(ext.textMuted) {
+                    DesktopChecklistVisualTransformation(mutedColor = ext.textMuted)
+                }
+                var bodyTextLayout by remember(note.id) { mutableStateOf<TextLayoutResult?>(null) }
+                val density = LocalDensity.current
+                val checkboxBoxSizePx = with(density) { 24.dp.roundToPx() }
+
+                Box(modifier = Modifier.fillMaxWidth().heightIn(min = 520.dp)) {
                     if (bodyText.isEmpty()) {
                         Text(
-                            "Start writing in Markdown… Use #tags, [[backlinks]], and - [ ] tasks.",
+                            "Start writing in Markdown… Use #tags, [[backlinks]], [] or Ctrl+Shift+C for tasks.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = ext.textMuted.copy(alpha = 0.6f),
                         )
                     }
                     BasicTextField(
-                        value = bodyText,
-                        onValueChange = { if (!note.isTrashed) bodyText = it },
+                        value = bodyValue,
+                        onValueChange = { updated ->
+                            if (note.isTrashed) return@BasicTextField
+                            val smartResult = if (updated.selection.collapsed) {
+                                ChecklistEditorLogic.handleTextChange(
+                                    oldText = bodyValue.text,
+                                    newText = updated.text,
+                                    newCursor = updated.selection.start,
+                                )
+                            } else {
+                                null
+                            }
+                            bodyValue = if (smartResult != null) {
+                                TextFieldValue(
+                                    text = smartResult.text,
+                                    selection = TextRange(smartResult.selectionStart, smartResult.selectionEnd),
+                                )
+                            } else {
+                                updated
+                            }
+                        },
+                        onTextLayout = { bodyTextLayout = it },
+                        visualTransformation = checklistVisualTransformation,
                         readOnly = note.isTrashed,
                         textStyle = TextStyle(
                             color = MaterialTheme.colorScheme.onBackground,
@@ -1067,8 +1538,42 @@ private fun EditorPane(
                             fontFamily = FontFamily.SansSerif,
                         ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 520.dp),
                     )
+
+                    val layout = bodyTextLayout
+                    if (layout != null && layout.layoutInput.text.text == bodyValue.text) {
+                        checklistPrefixes.forEach { span ->
+                            if (span.prefixStart < layout.layoutInput.text.length) {
+                                val box = layout.getBoundingBox(span.prefixStart)
+                                val layoutLine = layout.getLineForOffset(span.prefixStart)
+                                val lineCenterY = (layout.getLineTop(layoutLine) + layout.getLineBottom(layoutLine)) / 2f
+                                val xPx = box.left.roundToInt()
+                                val yPx = (lineCenterY - checkboxBoxSizePx / 2f).roundToInt().coerceAtLeast(0)
+                                Box(
+                                    contentAlignment = Alignment.CenterStart,
+                                    modifier = Modifier
+                                        .offset { IntOffset(xPx, yPx) }
+                                        .size(24.dp)
+                                        .clickable(enabled = !note.isTrashed) {
+                                            val toggled = ChecklistEditorLogic.toggleTaskChecked(bodyValue.text, span.lineIndex)
+                                            bodyValue = bodyValue.copy(text = toggled)
+                                        },
+                                ) {
+                                    Icon(
+                                        imageVector = if (span.checked) {
+                                            Icons.Rounded.CheckBox
+                                        } else {
+                                            Icons.Rounded.CheckBoxOutlineBlank
+                                        },
+                                        contentDescription = if (span.checked) "Uncheck task" else "Check task",
+                                        tint = if (span.checked) MaterialTheme.colorScheme.primary else ext.textMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1099,6 +1604,21 @@ private fun EditorPane(
             )
         }
     }
+
+    viewingAttachment?.let { (lineIdx, att) ->
+        DesktopImageLightboxDialog(
+            attachment = att,
+            onDismiss = { viewingAttachment = null },
+            onRetryUpload = {
+                viewingAttachment = null
+                onRetrySync()
+            },
+            onRemove = {
+                viewingAttachment = null
+                onRemoveAttachment(note.id, lineIdx, att.id)
+            },
+        )
+    }
 }
 
 @Composable
@@ -1108,8 +1628,55 @@ private fun ToolbarChip(label: String, onClick: () -> Unit) {
     }
 }
 
-private fun appendSnippet(body: String, snippet: String): String =
-    if (body.isEmpty() || body.endsWith("\n")) body + snippet else "$body\n$snippet"
+private fun appendSnippetValue(current: TextFieldValue, snippet: String): TextFieldValue {
+    val body = current.text
+    val next = if (body.isEmpty() || body.endsWith("\n")) body + snippet else "$body\n$snippet"
+    return TextFieldValue(next, TextRange(next.length))
+}
+
+/**
+ * Hides raw `- [ ]` / `- [x]` brackets using OffsetMapping.Identity so real clickable
+ * checkboxes overlay cleanly while keeping Markdown intact for sync and copy/paste.
+ */
+private class DesktopChecklistVisualTransformation(
+    private val mutedColor: Color,
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        val lines = raw.split('\n')
+        val lineEnds = IntArray(lines.size)
+        var endOffset = 0
+        for (i in lines.indices) {
+            endOffset += lines[i].length
+            lineEnds[i] = endOffset
+            endOffset += 1
+        }
+        val styled = buildAnnotatedString {
+            append(raw)
+            ChecklistEditorLogic.findChecklistPrefixes(raw).forEach { span ->
+                addStyle(
+                    SpanStyle(color = Color.Transparent, textDecoration = TextDecoration.None),
+                    span.prefixStart,
+                    span.prefixEnd,
+                )
+                if (span.checked && span.lineIndex in lineEnds.indices) {
+                    val textStart = (span.prefixEnd + 1).coerceAtMost(lineEnds[span.lineIndex])
+                    if (textStart < lineEnds[span.lineIndex]) {
+                        addStyle(
+                            SpanStyle(
+                                color = mutedColor,
+                                textDecoration = TextDecoration.LineThrough,
+                            ),
+                            textStart,
+                            lineEnds[span.lineIndex],
+                        )
+                    }
+                }
+            }
+        }
+        return TransformedText(styled, OffsetMapping.Identity)
+    }
+}
 
 @Composable
 private fun NoteInfoPanel(
@@ -1723,6 +2290,100 @@ private fun CreateOrEditNotebookDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun DesktopSettingsDialog(
+    darkMode: Boolean,
+    largeImages: Boolean,
+    onToggleDarkMode: () -> Unit,
+    onToggleLargeImages: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ext = LocalDesktopColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Settings") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.width(420.dp).verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    "Display",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Dark theme", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text("Remembered on this computer", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                    }
+                    Switch(checked = darkMode, onCheckedChange = { onToggleDarkMode() })
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Large images", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Show images and screenshots at original size, shrunk to fit width without upscaling",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.textMuted,
+                        )
+                    }
+                    Switch(checked = largeImages, onCheckedChange = { onToggleLargeImages() })
+                }
+
+                HorizontalDivider(color = ext.border)
+
+                Text(
+                    "Keyboard shortcuts",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DesktopShortcuts.forEach { entry ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = entry.action,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.border(1.dp, ext.border, RoundedCornerShape(6.dp)),
+                            ) {
+                                Text(
+                                    text = entry.keys,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("Done") }
         },
     )
 }

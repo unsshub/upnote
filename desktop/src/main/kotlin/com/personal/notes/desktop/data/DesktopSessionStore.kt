@@ -14,6 +14,7 @@ import java.util.Properties
 data class DesktopConfigState(
     val session: SupabaseSession? = null,
     val darkMode: Boolean = false,
+    val largeImages: Boolean = false,
     val lastSyncedAtEpochMs: Long? = null,
 )
 
@@ -59,6 +60,11 @@ class DesktopSessionStore(
     fun setDarkMode(dark: Boolean) {
         val current = load()
         save(current.copy(darkMode = dark))
+    }
+
+    fun setLargeImages(enabled: Boolean) {
+        val current = load()
+        save(current.copy(largeImages = enabled))
     }
 
     fun setLastSyncedAt(epochMs: Long) {
