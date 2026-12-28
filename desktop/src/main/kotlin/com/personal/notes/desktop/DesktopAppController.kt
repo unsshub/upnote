@@ -1,5 +1,7 @@
 package com.personal.notes.desktop
 
+import com.personal.notes.desktop.daemon.DesktopIpcServer
+import com.personal.notes.desktop.daemon.DesktopReminderScheduler
 import com.personal.notes.desktop.data.DesktopMarkdownUtils
 import com.personal.notes.desktop.data.DesktopNotebookTreeNode
 import com.personal.notes.desktop.data.DesktopSessionStore
@@ -79,6 +81,8 @@ data class DesktopUiState(
 class DesktopAppController(
     val store: DesktopSqliteStore = DesktopSqliteStore(),
     val sessionStore: DesktopSessionStore = DesktopSessionStore(),
+    initialOpenNoteId: String? = null,
+    private val onRequestFocusWindow: () -> Unit = {},
 ) : Closeable {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -104,6 +108,16 @@ class DesktopAppController(
             onRemoteChange = { scheduleRealtimeSync() },
         )
     } else null
+
+    // Fallback scheduler when systemd --user daemon is not running; shares OS FileLock so never double-fires
+    private val reminderScheduler = DesktopReminderScheduler(
+        store = store,
+        onOpenNote = { noteId -> openNoteFromNotification(noteId) },
+        onReminderFired = {
+            scope.launch { refreshAll(preserveSelectedId = _state.value.selectedNoteId) }
+            scheduleDebouncedSync(delayMs = 1_500L)
+        },
+    )
 
     private val syncMutex = Mutex()
     @Volatile
@@ -131,7 +145,8 @@ class DesktopAppController(
         }
         scope.launch {
             store.seedWelcomeNoteIfEmpty()
-            refreshAll()
+            refreshAll(preserveSelectedId = initialOpenNoteId)
+            reminderScheduler.start()
             if (cfg.session != null && syncEngine != null) {
                 realtimeListener?.start()
                 syncNow(silent = true)
@@ -247,6 +262,26 @@ class DesktopAppController(
     fun selectNote(noteId: String?) {
         _state.update { it.copy(selectedNoteId = noteId) }
         scope.launch { refreshSelectedNoteDetail(noteId) }
+    }
+
+    fun openNoteFromNotification(noteId: String) {
+        scope.launch {
+            val target = store.getLocalNote(noteId)
+            if (target == null || target.isDeleted) {
+                _state.update { it.copy(statusMessage = "This note was deleted.") }
+                refreshAll()
+            } else {
+                _state.update {
+                    it.copy(
+                        scope = if (target.isTrashed) DesktopScope.Trash else DesktopScope.AllNotes,
+                        searchQuery = "",
+                        selectedNoteId = noteId,
+                    )
+                }
+                refreshAll(preserveSelectedId = noteId)
+            }
+        }
+        onRequestFocusWindow()
     }
 
     fun createNewNote() {
@@ -397,6 +432,24 @@ class DesktopAppController(
         }
     }
 
+    fun updateReminder(reminderId: String, title: String, triggerAtEpochMs: Long) {
+        scope.launch {
+            store.updateReminder(reminderId, title, triggerAtEpochMs)
+            refreshAll(preserveSelectedId = _state.value.selectedNoteId)
+            _state.update { it.copy(statusMessage = "Reminder updated") }
+            scheduleDebouncedSync(delayMs = 1_500L)
+        }
+    }
+
+    fun snoozeReminder(reminderId: String, snoozedUntilEpochMs: Long) {
+        scope.launch {
+            store.snoozeReminder(reminderId, snoozedUntilEpochMs)
+            refreshAll(preserveSelectedId = _state.value.selectedNoteId)
+            _state.update { it.copy(statusMessage = "Reminder snoozed") }
+            scheduleDebouncedSync(delayMs = 1_500L)
+        }
+    }
+
     fun toggleReminderCompleted(reminderId: String, completed: Boolean) {
         scope.launch {
             store.setReminderCompleted(reminderId, completed)
@@ -489,6 +542,7 @@ class DesktopAppController(
                     if (summary.error == null) {
                         sessionStore.setLastSyncedAt(now)
                     }
+                    reminderScheduler.checkDueRemindersOnce()
                     refreshAll(preserveSelectedId = _state.value.selectedNoteId)
                     val msg = when {
                         summary.error != null -> "Sync error: ${summary.error}"
@@ -611,6 +665,7 @@ class DesktopAppController(
         realtimeSyncJob?.cancel()
         networkWatcherJob?.cancel()
         realtimeListener?.close()
+        reminderScheduler.close()
         store.close()
     }
 }

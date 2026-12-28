@@ -272,6 +272,7 @@ class SupabaseHttpSyncBackend(
         try {
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
+            ServerClockSync.updateFromHttpDateHeader(conn.getHeaderField("Date"))
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {

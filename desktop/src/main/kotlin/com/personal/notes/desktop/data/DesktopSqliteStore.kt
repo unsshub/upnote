@@ -721,6 +721,96 @@ class DesktopSqliteStore(
         rec
     }
 
+    suspend fun updateReminder(
+        reminderId: String,
+        title: String,
+        triggerAtEpochMs: Long,
+    ): SyncReminderRecord? = mutex.withLock {
+        val cur = querySingle("SELECT * FROM reminders WHERE id = ?", reminderId, ::readReminder) ?: return@withLock null
+        val now = System.currentTimeMillis()
+        val updated = cur.copy(
+            title = title.trim().ifEmpty { cur.title },
+            triggerAtEpochMs = triggerAtEpochMs,
+            snoozedUntilEpochMs = null,
+            isCompleted = false,
+            firedAtDesktopEpochMs = null,
+            firedAtAndroidEpochMs = null,
+            isPending = true,
+            clientMutationId = UUID.randomUUID().toString(),
+            updatedAtEpochMs = now,
+        )
+        upsertReminderInternal(updated)
+        updated
+    }
+
+    suspend fun snoozeReminder(
+        reminderId: String,
+        snoozedUntilEpochMs: Long,
+    ): SyncReminderRecord? = mutex.withLock {
+        val cur = querySingle("SELECT * FROM reminders WHERE id = ?", reminderId, ::readReminder) ?: return@withLock null
+        val now = System.currentTimeMillis()
+        val updated = cur.copy(
+            snoozedUntilEpochMs = snoozedUntilEpochMs,
+            isCompleted = false,
+            firedAtDesktopEpochMs = null,
+            isPending = true,
+            clientMutationId = UUID.randomUUID().toString(),
+            updatedAtEpochMs = now,
+        )
+        upsertReminderInternal(updated)
+        updated
+    }
+
+    suspend fun listDueUnfiredReminders(nowEpochMs: Long = System.currentTimeMillis()): List<SyncReminderRecord> = mutex.withLock {
+        val list = mutableListOf<SyncReminderRecord>()
+        conn.prepareStatement(
+            """
+            SELECT * FROM reminders
+            WHERE is_deleted = 0
+              AND is_completed = 0
+              AND fired_at_desktop IS NULL
+              AND COALESCE(snoozed_until, trigger_at) <= ?
+            ORDER BY COALESCE(snoozed_until, trigger_at) ASC
+            """.trimIndent()
+        ).use { ps ->
+            ps.setLong(1, nowEpochMs)
+            ps.executeQuery().use { rs -> while (rs.next()) list += readReminder(rs) }
+        }
+        list
+    }
+
+    /**
+     * Atomically claims a due reminder so it can NEVER fire twice across concurrent
+     * GUI and daemon processes sharing the same SQLite database.
+     */
+    suspend fun claimReminderForDesktopFire(
+        reminderId: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): Boolean = mutex.withLock {
+        val mutId = UUID.randomUUID().toString()
+        conn.prepareStatement(
+            """
+            UPDATE reminders
+            SET fired_at_desktop = ?,
+                is_pending = 1,
+                client_mutation_id = ?,
+                updated_at = ?
+            WHERE id = ?
+              AND is_deleted = 0
+              AND is_completed = 0
+              AND fired_at_desktop IS NULL
+              AND COALESCE(snoozed_until, trigger_at) <= ?
+            """.trimIndent()
+        ).use { ps ->
+            ps.setLong(1, nowEpochMs)
+            ps.setString(2, mutId)
+            ps.setLong(3, nowEpochMs)
+            ps.setString(4, reminderId)
+            ps.setLong(5, nowEpochMs)
+            ps.executeUpdate() == 1
+        }
+    }
+
     suspend fun setReminderCompleted(reminderId: String, completed: Boolean) = mutex.withLock {
         val cur = querySingle("SELECT * FROM reminders WHERE id = ?", reminderId, ::readReminder) ?: return@withLock
         val now = System.currentTimeMillis()

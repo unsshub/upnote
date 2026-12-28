@@ -315,4 +315,79 @@ class SyncEngineTest {
         assertTrue(SupabaseRealtimeListener.isChangeNotification(changeMsg))
         assertFalse(SupabaseRealtimeListener.isChangeNotification(heartbeatReply))
     }
+
+    @Test
+    fun reminderScheduleParser_formatsParsesAndValidatesFutureAcrossZones() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val now = java.time.LocalDateTime.of(2027, 3, 15, 10, 0).atZone(zone).toInstant().toEpochMilli()
+
+        assertEquals("2027-03-15 11:00", ReminderScheduleParser.defaultInputText(now, zone))
+        assertEquals("2027-03-15 10:00", ReminderScheduleParser.formatForInput(now, zone))
+
+        val badFmt = ReminderScheduleParser.parseAndValidateFuture("15/03/2027", now, zone)
+        assertTrue(badFmt is ReminderScheduleParseResult.Invalid)
+
+        val past = ReminderScheduleParser.parseAndValidateFuture("2027-03-15 09:59", now, zone)
+        assertTrue(past is ReminderScheduleParseResult.Invalid)
+
+        val future = ReminderScheduleParser.parseAndValidateFuture("2027-03-15 14:30", now, zone)
+        assertTrue(future is ReminderScheduleParseResult.Valid)
+        val expected = java.time.LocalDateTime.of(2027, 3, 15, 14, 30).atZone(zone).toInstant().toEpochMilli()
+        assertEquals(expected, (future as ReminderScheduleParseResult.Valid).epochMs)
+    }
+
+    @Test
+    fun serverClockSync_alignsOutdatedTzdataPhoneWithUpToDatePcWithoutHardcoding() {
+        // Simulate PC (tzdata 2026f: UTC+0, real UTC clock = 12:30Z -> wall clock 12:30)
+        // vs Phone (outdated tzdata 2026b: UTC+1, manual clock = 11:30Z -> wall clock 12:30)
+        val pcZone = java.time.ZoneOffset.UTC
+        val phoneZone = java.time.ZoneOffset.ofHours(1)
+        val serverNowUtcMs = java.time.Instant.parse("2026-12-28T12:30:00Z").toEpochMilli()
+        val pcDeviceNowMs = serverNowUtcMs
+        val phoneDeviceNowMs = serverNowUtcMs - 3_600_000L // 11:30Z internal RTC
+
+        // Dynamically measure skew from Supabase HTTP Date header (zero hardcoded offsets)
+        val httpDate = "Mon, 28 Dec 2026 12:30:00 GMT"
+        val pcSkew = ServerClockSync.updateFromHttpDateHeader(httpDate, pcDeviceNowMs)
+        assertEquals(0L, pcSkew)
+        val phoneSkew = ServerClockSync.updateFromHttpDateHeader(httpDate, phoneDeviceNowMs)
+        assertEquals(3_600_000L, phoneSkew)
+
+        // 1. PC creates reminder for 13:00 local -> stored UTC = 2026-12-28T13:00:00Z
+        val pcParsed = ReminderScheduleParser.parseAndValidateFuture(
+            raw = "2026-12-28 13:00",
+            nowDeviceEpochMs = pcDeviceNowMs,
+            zoneId = pcZone,
+            clockSkewMs = pcSkew,
+        ) as ReminderScheduleParseResult.Valid
+        assertEquals(java.time.Instant.parse("2026-12-28T13:00:00Z").toEpochMilli(), pcParsed.epochMs)
+
+        // 2. Phone receives stored UTC -> displays "2026-12-28 13:00" (NOT 14:00!)
+        assertEquals(
+            "2026-12-28 13:00",
+            ReminderScheduleParser.formatForInput(pcParsed.epochMs, phoneZone, phoneSkew),
+        )
+
+        // 3. Both fire at the EXACT same real-world moment (30 minutes from now)
+        val pcWaitMs = ServerClockSync.trueUtcToDeviceRtcMs(pcParsed.epochMs, pcSkew) - pcDeviceNowMs
+        val phoneWaitMs = ServerClockSync.trueUtcToDeviceRtcMs(pcParsed.epochMs, phoneSkew) - phoneDeviceNowMs
+        assertEquals(30 * 60_000L, pcWaitMs)
+        assertEquals(30 * 60_000L, phoneWaitMs)
+
+        // 4. Phone creates reminder for 15:45 local -> stored UTC = 15:45:00Z -> PC displays "2026-12-28 15:45"
+        val phoneParsed = ReminderScheduleParser.parseAndValidateFuture(
+            raw = "2026-12-28 15:45",
+            nowDeviceEpochMs = phoneDeviceNowMs,
+            zoneId = phoneZone,
+            clockSkewMs = phoneSkew,
+        ) as ReminderScheduleParseResult.Valid
+        assertEquals(java.time.Instant.parse("2026-12-28T15:45:00Z").toEpochMilli(), phoneParsed.epochMs)
+        assertEquals(
+            "2026-12-28 15:45",
+            ReminderScheduleParser.formatForInput(phoneParsed.epochMs, pcZone, pcSkew),
+        )
+
+        // Reset global singleton back to 0 so other tests are unaffected
+        ServerClockSync.setPersistedSkewMs(0L)
+    }
 }

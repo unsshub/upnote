@@ -46,6 +46,7 @@ class PreferencesRepository(private val context: Context) {
         val AUTH_REFRESH_TOKEN = stringPreferencesKey("auth_refresh_token")
         val AUTH_USER_ID = stringPreferencesKey("auth_user_id")
         val AUTH_EXPIRES_AT = longPreferencesKey("auth_expires_at")
+        val SERVER_CLOCK_SKEW_MS = longPreferencesKey("server_clock_skew_ms")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -147,6 +148,13 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setLastChangeSeq(seq: Long) {
         context.dataStore.edit { it[Keys.LAST_CHANGE_SEQ] = seq }
+    }
+
+    suspend fun getServerClockSkewMs(): Long =
+        context.dataStore.data.map { it[Keys.SERVER_CLOCK_SKEW_MS] ?: 0L }.first()
+
+    suspend fun setServerClockSkewMs(skewMs: Long) {
+        context.dataStore.edit { it[Keys.SERVER_CLOCK_SKEW_MS] = skewMs }
     }
 
     suspend fun getSupabaseSession(): SupabaseSession? = context.dataStore.data.map { prefs ->

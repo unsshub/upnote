@@ -1,4 +1,6 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.nio.file.Files
+import java.nio.file.Paths
 import java.util.Properties
 
 plugins {
@@ -83,4 +85,87 @@ compose.desktop {
             }
         }
     }
+}
+
+val injectSystemdServiceIntoDeb by tasks.registering {
+    val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
+    doLast {
+        val debFile = debDir.get().asFile.listFiles()?.firstOrNull { it.extension == "deb" }
+            ?: error("No .deb found in ${debDir.get().asFile}")
+        val workDir = layout.buildDirectory.dir("tmp/deb-systemd").get().asFile
+        if (workDir.exists()) workDir.deleteRecursively()
+        workDir.mkdirs()
+
+        exec {
+            commandLine("dpkg-deb", "-R", debFile.absolutePath, workDir.absolutePath)
+        }
+
+        // Install systemd --user unit + WantedBy=default.target auto-start symlink
+        val systemdUserDir = workDir.resolve("usr/lib/systemd/user").apply { mkdirs() }
+        val wantsDir = systemdUserDir.resolve("default.target.wants").apply { mkdirs() }
+        val unitFile = systemdUserDir.resolve("folio-notes-daemon.service")
+        unitFile.writeText(
+            """
+            [Unit]
+            Description=Folio Notes Background Sync & Reminder Daemon
+            After=graphical-session.target network-online.target
+            Wants=network-online.target
+
+            [Service]
+            Type=simple
+            ExecStart=/opt/folio-notes/bin/folio-notes --daemon
+            Restart=on-failure
+            RestartSec=5
+
+            [Install]
+            WantedBy=default.target
+            """.trimIndent() + "\n"
+        )
+        val symlinkPath = wantsDir.resolve("folio-notes-daemon.service").toPath()
+        Files.deleteIfExists(symlinkPath)
+        Files.createSymbolicLink(symlinkPath, Paths.get("../folio-notes-daemon.service"))
+
+        // Update postinst to reload & restart user daemon for installing user if graphical session is active
+        val postinst = workDir.resolve("DEBIAN/postinst")
+        if (postinst.exists()) {
+            val hook = """
+                # Start/restart Folio Notes background reminder daemon for the active user session
+                if [ -n "${'$'}SUDO_USER" ] && [ "${'$'}SUDO_USER" != "root" ]; then
+                    USER_UID=${'$'}(id -u "${'$'}SUDO_USER" 2>/dev/null || true)
+                    if [ -n "${'$'}USER_UID" ] && [ -S "/run/user/${'$'}USER_UID/bus" ]; then
+                        su - "${'$'}SUDO_USER" -c "XDG_RUNTIME_DIR=/run/user/${'$'}USER_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${'$'}USER_UID/bus systemctl --user daemon-reload && XDG_RUNTIME_DIR=/run/user/${'$'}USER_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${'$'}USER_UID/bus systemctl --user restart folio-notes-daemon.service" || true
+                    fi
+                fi
+            """.trimIndent() + "\n"
+            val current = postinst.readText()
+            if ("folio-notes-daemon.service" !in current) {
+                postinst.writeText(current.replace("exit 0", "$hook\nexit 0"))
+            }
+        }
+
+        // Update prerm to stop daemon on package removal
+        val prerm = workDir.resolve("DEBIAN/prerm")
+        if (prerm.exists()) {
+            val hook = """
+                if [ -n "${'$'}SUDO_USER" ] && [ "${'$'}SUDO_USER" != "root" ]; then
+                    USER_UID=${'$'}(id -u "${'$'}SUDO_USER" 2>/dev/null || true)
+                    if [ -n "${'$'}USER_UID" ] && [ -S "/run/user/${'$'}USER_UID/bus" ]; then
+                        su - "${'$'}SUDO_USER" -c "XDG_RUNTIME_DIR=/run/user/${'$'}USER_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${'$'}USER_UID/bus systemctl --user stop folio-notes-daemon.service" || true
+                    fi
+                fi
+            """.trimIndent() + "\n"
+            val current = prerm.readText()
+            if ("folio-notes-daemon.service" !in current) {
+                prerm.writeText(current.replace("exit 0", "$hook\nexit 0"))
+            }
+        }
+
+        exec {
+            commandLine("dpkg-deb", "-b", workDir.absolutePath, debFile.absolutePath)
+        }
+    }
+}
+
+tasks.matching { it.name == "packageDeb" }.configureEach {
+    finalizedBy(injectSystemdServiceIntoDeb)
 }

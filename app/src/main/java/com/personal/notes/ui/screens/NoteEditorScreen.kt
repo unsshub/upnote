@@ -1,18 +1,25 @@
 package com.personal.notes.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -27,20 +34,23 @@ import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -50,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,10 +88,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.notes.data.model.CompletedTodoStyle
 import com.personal.notes.data.model.NoteEntity
+import com.personal.notes.data.model.ReminderEntity
 import com.personal.notes.data.parser.MarkdownParser
 import com.personal.notes.data.reminders.ReminderAlarmScheduler
 import com.personal.notes.data.repository.NotesRepository
 import com.personal.notes.data.sync.SyncWorker
+import com.personal.notes.sync.ReminderScheduleParseResult
+import com.personal.notes.sync.ReminderScheduleParser
+import com.personal.notes.sync.ServerClockSync
 import com.personal.notes.ui.components.EditorFormattingToolbar
 import com.personal.notes.ui.components.FormatAction
 import com.personal.notes.ui.components.HighlightSwatch
@@ -92,7 +107,7 @@ import com.personal.notes.ui.theme.NoteSpacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NoteEditorScreen(
     noteId: String,
@@ -785,14 +800,88 @@ fun NoteEditorScreen(
 
     if (showRemindersSheet) {
         var reminderTitle by remember(noteId) { mutableStateOf(title.ifBlank { "Note reminder" }) }
-        ModalBottomSheet(onDismissRequest = { showRemindersSheet = false }) {
+        var customDateTime by remember(noteId) { mutableStateOf(ReminderScheduleParser.defaultInputText()) }
+        var parseError by remember { mutableStateOf<String?>(null) }
+        var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
+
+        var hasNotifPerm by remember { mutableStateOf(ReminderAlarmScheduler.hasNotificationPermission(context)) }
+        var canExactAlarm by remember { mutableStateOf(ReminderAlarmScheduler.canScheduleExactAlarms(context)) }
+
+        val notifPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            hasNotifPerm = granted
+        }
+
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+        ModalBottomSheet(
+            onDismissRequest = { showRemindersSheet = false },
+            sheetState = sheetState,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .imePadding()
                     .padding(horizontal = NoteSpacing.xl, vertical = NoteSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(NoteSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(NoteSpacing.md),
             ) {
-                Text("Reminders", style = MaterialTheme.typography.titleLarge)
+                Text("Note Reminders", style = MaterialTheme.typography.titleLarge)
+
+                // Notification permission prompt (Android 13+)
+                if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = NoteSpacing.md, vertical = NoteSpacing.xs),
+                        ) {
+                            Text(
+                                text = "Notifications are disabled for reminders.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                                Text("Allow")
+                            }
+                        }
+                    }
+                }
+
+                // Exact alarm permission prompt (Android 12+)
+                if (!canExactAlarm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = NoteSpacing.md, vertical = NoteSpacing.xs),
+                        ) {
+                            Text(
+                                text = "Allow exact alarms so reminders fire on time.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = {
+                                ReminderAlarmScheduler.openExactAlarmSettings(context)
+                                canExactAlarm = ReminderAlarmScheduler.canScheduleExactAlarms(context)
+                            }) {
+                                Text("Settings")
+                            }
+                        }
+                    }
+                }
+
+                // 1. Reminder title (same order as Desktop)
                 OutlinedTextField(
                     value = reminderTitle,
                     onValueChange = { reminderTitle = it },
@@ -800,17 +889,25 @@ fun NoteEditorScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(NoteSpacing.sm)) {
+
+                // 2. Quick shortcuts (+15m, +1h, +1d) — large touch targets, wraps cleanly on small screens / large fonts
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(NoteSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(NoteSpacing.sm),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     listOf(
-                        "+15 min" to 15 * 60_000L,
-                        "+1 hour" to 60 * 60_000L,
-                        "+1 day" to 24 * 60 * 60_000L,
+                        "+15m" to 15 * 60_000L,
+                        "+1h" to 60 * 60_000L,
+                        "+1d" to 24 * 60 * 60_000L,
                     ).forEach { (label, offsetMs) ->
-                        FilterChip(
-                            selected = false,
+                        OutlinedButton(
                             onClick = {
+                                if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
                                 scope.launch {
-                                    val triggerAt = System.currentTimeMillis() + offsetMs
+                                    val triggerAt = ServerClockSync.nowTrueUtcMs() + offsetMs
                                     val saved = repository.createOrUpdateReminder(
                                         noteId = noteId,
                                         title = reminderTitle.ifBlank { title.ifBlank { "Reminder" } },
@@ -821,10 +918,64 @@ fun NoteEditorScreen(
                                     snackbarHostState.showSnackbar("Reminder set ($label)")
                                 }
                             },
-                            label = { Text(label) },
-                        )
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text(label, maxLines = 1)
+                        }
                     }
                 }
+
+                // 3. Date & time field (same YYYY-MM-DD HH:mm format as Desktop, no clock dial)
+                OutlinedTextField(
+                    value = customDateTime,
+                    onValueChange = {
+                        customDateTime = it
+                        parseError = null
+                    },
+                    label = { Text(ReminderScheduleParser.INPUT_LABEL) },
+                    singleLine = true,
+                    isError = parseError != null,
+                    supportingText = parseError?.let { msg ->
+                        { Text(msg, color = MaterialTheme.colorScheme.error) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // 4. Primary Schedule button (large touch target)
+                Button(
+                    onClick = {
+                        when (val res = ReminderScheduleParser.parseAndValidateFuture(customDateTime)) {
+                            is ReminderScheduleParseResult.Invalid -> parseError = res.message
+                            is ReminderScheduleParseResult.Valid -> {
+                                parseError = null
+                                if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                scope.launch {
+                                    val saved = repository.createOrUpdateReminder(
+                                        noteId = noteId,
+                                        title = reminderTitle.ifBlank { title.ifBlank { "Reminder" } },
+                                        triggerAt = res.epochMs,
+                                    )
+                                    ReminderAlarmScheduler.schedule(context, saved)
+                                    runCatching { SyncWorker.enqueueImmediate(context) }
+                                    customDateTime = ReminderScheduleParser.defaultInputText()
+                                    snackbarHostState.showSnackbar(
+                                        "Reminder set for ${formatShortTimestamp(ServerClockSync.trueUtcToDeviceRtcMs(res.epochMs))}",
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text("Schedule Reminder")
+                }
+
                 if (noteReminders.isEmpty()) {
                     Text(
                         text = "No reminders on this note yet.",
@@ -836,7 +987,9 @@ fun NoteEditorScreen(
                     noteReminders.forEach { rem ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
                         ) {
                             Checkbox(
                                 checked = rem.isCompleted,
@@ -860,10 +1013,15 @@ fun NoteEditorScreen(
                                     ),
                                 )
                                 Text(
-                                    text = formatShortTimestamp(rem.triggerAt),
+                                    text = formatShortTimestamp(
+                                        ServerClockSync.trueUtcToDeviceRtcMs(rem.snoozedUntil ?: rem.triggerAt),
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.textMuted,
                                 )
+                            }
+                            IconButton(onClick = { editingReminder = rem }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Edit reminder")
                             }
                             IconButton(onClick = {
                                 scope.launch {
@@ -879,6 +1037,84 @@ fun NoteEditorScreen(
                 }
                 Spacer(Modifier.height(NoteSpacing.xl))
             }
+        }
+
+        // Edit Reminder Dialog — exact match to Desktop's EditReminderDialog (scrollable for touch & large fonts)
+        editingReminder?.let { target ->
+            var editTitle by remember(target.id) { mutableStateOf(target.title) }
+            var editDateTime by remember(target.id) {
+                mutableStateOf(ReminderScheduleParser.formatForInput(target.snoozedUntil ?: target.triggerAt))
+            }
+            var editError by remember(target.id) { mutableStateOf<String?>(null) }
+
+            AlertDialog(
+                onDismissRequest = { editingReminder = null },
+                title = { Text("Edit Reminder") },
+                text = {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(NoteSpacing.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        OutlinedTextField(
+                            value = editTitle,
+                            onValueChange = { editTitle = it },
+                            label = { Text("Reminder title") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = editDateTime,
+                            onValueChange = {
+                                editDateTime = it
+                                editError = null
+                            },
+                            label = { Text(ReminderScheduleParser.INPUT_LABEL) },
+                            singleLine = true,
+                            isError = editError != null,
+                            supportingText = editError?.let { msg ->
+                                { Text(msg, color = MaterialTheme.colorScheme.error) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = editTitle.isNotBlank(),
+                        onClick = {
+                            when (val res = ReminderScheduleParser.parseAndValidateFuture(editDateTime)) {
+                                is ReminderScheduleParseResult.Invalid -> editError = res.message
+                                is ReminderScheduleParseResult.Valid -> {
+                                    editingReminder = null
+                                    scope.launch {
+                                        ReminderAlarmScheduler.cancel(context, target.id)
+                                        val saved = repository.createOrUpdateReminder(
+                                            id = target.id,
+                                            noteId = noteId,
+                                            title = editTitle.trim(),
+                                            triggerAt = res.epochMs,
+                                        )
+                                        ReminderAlarmScheduler.schedule(context, saved)
+                                        runCatching { SyncWorker.enqueueImmediate(context) }
+                                        snackbarHostState.showSnackbar(
+                                            "Reminder updated to ${formatShortTimestamp(ServerClockSync.trueUtcToDeviceRtcMs(res.epochMs))}",
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { editingReminder = null },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Cancel") }
+                },
+            )
         }
     }
 }

@@ -398,6 +398,7 @@ class NotesRepository(
             noteId = noteId,
             title = title.trim().ifBlank { "Reminder" },
             triggerAt = triggerAt,
+            snoozedUntil = null,
             isCompleted = false,
             firedAtAndroid = null,
             firedAtDesktop = null,

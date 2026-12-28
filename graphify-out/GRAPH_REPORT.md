@@ -1,102 +1,107 @@
-# Graph Report - upnote  (2026-12-27)
+# Graph Report - upnote  (2026-12-28)
 
 ## Corpus Check
-- 66 files · ~61,771 words
+- 75 files · ~68,944 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 10 file(s) not represented in the graph (top: .xml 3, (none) 2, .properties 2)
+- Unclassified: 15 file(s) not represented in the graph (top: .xml 8, (none) 2, .properties 2)
 
 ## Summary
-- 1352 nodes · 3935 edges · 73 communities (29 shown, 44 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 261 edges (avg confidence: 0.85)
+- 1485 nodes · 4394 edges · 78 communities (36 shown, 42 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 292 edges (avg confidence: 0.88)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `b569232c`
+- Built from commit: `3400ae3c`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - NotesDao
-- Theme.kt
+- DesktopSqliteStore
+- PreferencesRepository.kt
 - UI Primitives & Status Badges
+- DesktopSqliteStore
 - NotebookEntity
 - Architecture & Replica Specs
-- SyncWorker.kt
-- AndroidSyncCoordinator.kt
+- ReminderReceivers.kt
+- DesktopAppController.kt
 - SupabaseHttpSyncBackend
-- SyncNoteRecord
+- WebSocketListener
 - NotesAppViewModel.kt
 - Editor Formatting Actions
-- RoomSyncStore
-- DrawerContent.kt
-- FlowsE2ETest
-- RoomSyncStore
-- MarkdownParser
+- MainActivity
+- NoteListScreen.kt
+- NotesRepository.kt
+- SyncStore
+- InMemorySyncStore
 - SyncNotebookRecord
-- PushResult
-- Note Filter Scopes
 - 3. FILE MAP
+- 10. REGRESSION CHECKLIST
+- InMemorySyncServer
 - NotebookThumbnail.kt
 - Default Heading Preferences
-- InMemorySyncStore
 - CoverStoragePaths
+- TagEntity
 - SyncEngine
-- App Theme Mode Selection
+- DesktopIpcServer
 - SyncTagRecord
-- ReminderReceivers.kt
+- SettingsHomeScreen
 - DesktopMainScreen.kt
-- SupabaseRealtimeListener
+- NoteNotebookCrossRef
 - Drawer Component Spec
 - NoteCard Component Spec
-- NoteEditorScreen.kt
-- SyncReminderRecord
-- NoteListScreen
+- DesktopSqliteStore
+- ReminderEntity
 - DesktopAppController
 - AndroidSyncCoordinator
-- NotesRepository
-- Milestone1SyncAndMigrationTest.kt
+- RoomSyncStore
+- FlowsE2ETest.kt
 - SyncStore
-- ReminderAlarmScheduler
+- NoteActionsSheet
 - NoteEntity
-- DesktopSessionStore
-- BackupManager.kt
-- ReminderEntity
-- .reindexDerivedRelations
-- .createNote
+- SupabaseSession
+- HANDOFF.md — Folio Notes (Android-native UpNote Clone)
+- DesktopReminderScheduler
+- NoteFilterScope
+- NotesRepository
 - NotesAppViewModel
 - PreferencesRepository
 - DesktopScope
-- CompletedTodoStyle
 - .runSync
-- DesktopMarkdownUtils
-- Main.kt
+- DesktopAppController.kt
+- Theme.kt
+- NoteEditorScreen
+- DesktopDaemon
 - FontFamilyChoice
-- DesktopSyncAndDbTest
+- CinnamonNotificationDispatcher
+- CompletedTodoStyle
+- ThemeMode
+- DesktopSortMode
 - PushStatus
 
 ## God Nodes (most connected - your core abstractions)
-1. `NotesDao` - 93 edges
-2. `NotesRepository` - 88 edges
-3. `DesktopSqliteStore` - 88 edges
+1. `DesktopSqliteStore` - 100 edges
+2. `NotesDao` - 93 edges
+3. `NotesRepository` - 90 edges
 4. `NotesAppViewModel` - 87 edges
 5. `NoteEntity` - 61 edges
-6. `DesktopAppController` - 51 edges
-7. `RoomSyncStore` - 41 edges
-8. `SyncNotebookRecord` - 40 edges
-9. `SyncNoteRecord` - 39 edges
-10. `PreferencesRepository` - 38 edges
+6. `DesktopAppController` - 57 edges
+7. `NoteEditorScreen()` - 45 edges
+8. `PreferencesRepository` - 42 edges
+9. `RoomSyncStore` - 41 edges
+10. `SyncEngine` - 41 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `3. FILE MAP` --references--> `MainActivity`  [INFERRED]
   HANDOFF.md → app/src/main/java/com/personal/notes/MainActivity.kt
-- `3. FILE MAP` --references--> `NotesApplication`  [INFERRED]
-  HANDOFF.md → app/src/main/java/com/personal/notes/NotesApplication.kt
-- `5. SETTINGS AND DEFAULTS` --references--> `NotesRepository`  [INFERRED]
-  HANDOFF.md → app/src/main/java/com/personal/notes/data/repository/NotesRepository.kt
-- `4. FEATURES AND STATUS` --references--> `SettingsHomeScreen()`  [INFERRED]
-  HANDOFF.md → app/src/main/java/com/personal/notes/ui/screens/SettingsScreens.kt
-- `4. FEATURES AND STATUS` --references--> `NotesAppViewModel`  [INFERRED]
-  HANDOFF.md → app/src/main/java/com/personal/notes/ui/state/NotesAppViewModel.kt
+- `11. CHANGELOG` --references--> `ReminderAlarmScheduler`  [INFERRED]
+  HANDOFF.md → app/src/main/java/com/personal/notes/data/reminders/ReminderAlarmScheduler.kt
+- `3. FILE MAP` --references--> `MainAppShell()`  [INFERRED]
+  HANDOFF.md → app/src/main/java/com/personal/notes/ui/screens/MainAppShell.kt
+- `11. CHANGELOG` --references--> `DesktopAppController`  [INFERRED]
+  HANDOFF.md → desktop/src/main/kotlin/com/personal/notes/desktop/DesktopAppController.kt
+- `4. FEATURES AND STATUS` --references--> `DesktopAppController`  [INFERRED]
+  HANDOFF.md → desktop/src/main/kotlin/com/personal/notes/desktop/DesktopAppController.kt
 
 ## Import Cycles
 - None detected.
@@ -106,143 +111,171 @@
 - **Note Organization & Backlink Data Model** — replica_recon_note_entity, replica_recon_notebook_entity, replica_recon_tag_entity, replica_recon_notelink_entity [EXTRACTED 1.00]
 - **Offline-First Cloud Sync Pipeline** — replica_architecture_room_database, replica_architecture_syncworker, replica_architecture_supabase_postgres, replica_architecture_conflict_copy_resolution [EXTRACTED 1.00]
 
-## Communities (73 total, 44 thin omitted)
+## Communities (78 total, 42 thin omitted)
 
-### Community 2 - "Theme.kt"
-Cohesion: 0.07
-Nodes (13): MarkdownVisualTransformation, AccentPreset, NoteExtendedColors, NoteSpacing, noteTypography(), parseHexColorOrDefault(), toComposeFontFamily(), DesktopExtendedColors (+5 more)
+### Community 3 - "PreferencesRepository.kt"
+Cohesion: 0.08
+Nodes (13): NoteListLayout, COMPACT, GRID, LIST, SortDirection, ASC, DESC, SortField (+5 more)
 
 ### Community 4 - "UI Primitives & Status Badges"
 Cohesion: 0.06
-Nodes (10): AccentColorSwatchPicker(), EditorFormattingToolbar(), EmptyStateView(), HighlightSwatch, BLUE, GREEN, PINK, YELLOW (+2 more)
+Nodes (7): formatShortTimestamp(), HighlightSwatch, BLUE, GREEN, PINK, YELLOW, NoteCardItem()
 
 ### Community 6 - "NotebookEntity"
-Cohesion: 0.10
-Nodes (17): Converters, NotesDatabase, AttachmentEntity, HeadingTocItem, NotebookEntity, NotebookTreeNode, NoteFtsEntity, NoteLinkCrossRef (+9 more)
+Cohesion: 0.09
+Nodes (11): Converters, NotesDatabase, AttachmentEntity, NotebookEntity, NoteFtsEntity, NoteLinkCrossRef, NoteTagCrossRef, SyncStatus (+3 more)
 
 ### Community 7 - "Architecture & Replica Specs"
 Cohesion: 0.08
 Nodes (25): Android Native Stack (Kotlin / Jetpack Compose), Phased Build Order (Vertical Slice to Could-Haves), Database Integrity Constraints, LocalBackupExport (SAF Markdown Export), Local Room Database (SQLite + FTS5), Supabase Postgres Cloud Database & Auth, SyncWorker (WorkManager Delta Sync), BUG-001: WorkManager IllegalStateException in Application.onCreate (+17 more)
 
+### Community 8 - "ReminderReceivers.kt"
+Cohesion: 0.05
+Nodes (9): ReminderAlarmScheduler, ReminderAlarmReceiver, ReminderBootReceiver, SyncWorker, ReminderScheduleParser, ReminderScheduleParseResult, Invalid, Valid (+1 more)
+
 ### Community 12 - "NotesAppViewModel.kt"
-Cohesion: 0.09
-Nodes (13): NoteListLayout, COMPACT, GRID, LIST, SortDirection, ASC, DESC, SortField (+5 more)
+Cohesion: 0.12
+Nodes (3): NotebookTreeNode, TagWithCount, Factory
 
 ### Community 13 - "Editor Formatting Actions"
 Cohesion: 0.14
 Nodes (14): FormatAction, BOLD, BULLET, CHECKLIST, CODE, DIVIDER, HEADING, HIGHLIGHT (+6 more)
 
-### Community 15 - "DrawerContent.kt"
-Cohesion: 0.15
+### Community 15 - "NoteListScreen.kt"
+Cohesion: 0.07
 Nodes (3): DrawerContent(), DrawerRowItem(), DrawerSectionHeader()
 
-### Community 18 - "MarkdownParser"
-Cohesion: 0.14
-Nodes (5): MarkdownParser, ChecklistItem, NoteEditorScreen(), MarkdownParserTest, 4. FEATURES AND STATUS
+### Community 16 - "NotesRepository.kt"
+Cohesion: 0.23
+Nodes (7): BackupManager, BackupNote, BackupNotebook, BackupNoteNotebook, BackupReminder, BackupTag, FolioBackupBundle
 
-### Community 19 - "SyncNotebookRecord"
-Cohesion: 0.14
-Nodes (3): PullChangesPage, SyncNotebookRecord, SyncNoteNotebookLink
+### Community 18 - "InMemorySyncStore"
+Cohesion: 0.28
+Nodes (3): InMemorySyncServer, InMemorySyncStore, SyncEngineTest
 
-### Community 20 - "PushResult"
-Cohesion: 0.32
-Nodes (4): InMemorySyncServer, ChangeEntry, PushResult, SyncRemoteBackend
+### Community 20 - "3. FILE MAP"
+Cohesion: 0.15
+Nodes (12): CloudSyncGateway, LocalStubSyncGateway, AccentColorSwatchPicker(), EditorFormattingToolbar(), EmptyStateView(), SyncStatusBadge(), Routes, CreateOrEditNotebookDialog() (+4 more)
 
-### Community 21 - "Note Filter Scopes"
-Cohesion: 0.25
-Nodes (8): NoteFilterScope, AllNotes, Notebook, QuickAccess, Tag, ToDo, Uncategorized, Unsynced
-
-### Community 22 - "3. FILE MAP"
-Cohesion: 0.13
-Nodes (15): CloudSyncGateway, LocalStubSyncGateway, formatShortTimestamp(), NoteCardItem(), Routes, 0. RULES FOR FUTURE WORK, 11. CHANGELOG, 12. SUGGESTED SKILLS (+7 more)
+### Community 22 - "InMemorySyncServer"
+Cohesion: 0.29
+Nodes (3): ChangeEntry, PushResult, SyncRemoteBackend
 
 ### Community 23 - "NotebookThumbnail.kt"
-Cohesion: 0.08
-Nodes (6): copyCoverImageToAppStorage(), NotebookCoverThumbnail(), CreateOrEditNotebookDialog(), TagManagementSheet(), DesktopNotebookCoverThumbnail(), NotebookCoverDefaults
+Cohesion: 0.09
+Nodes (5): copyCoverImageToAppStorage(), NotebookCoverThumbnail(), parseHexColorOrDefault(), DesktopNotebookCoverThumbnail(), NotebookCoverDefaults
 
 ### Community 24 - "Default Heading Preferences"
 Cohesion: 0.29
 Nodes (5): DefaultHeadingStyle, H1, H2, H3, NORMAL
 
+### Community 26 - "TagEntity"
+Cohesion: 0.19
+Nodes (3): RestoreSummary, TagEntity, 7. INVARIANTS
+
 ### Community 27 - "SyncEngine"
-Cohesion: 0.30
-Nodes (4): 2. STACK AND SETUP, SyncEngine, PullStats, PushStats
+Cohesion: 0.33
+Nodes (3): SyncEngine, PullStats, PushStats
 
-### Community 28 - "App Theme Mode Selection"
-Cohesion: 0.40
-Nodes (4): ThemeMode, DARK, LIGHT, SYSTEM
+### Community 28 - "DesktopIpcServer"
+Cohesion: 0.14
+Nodes (4): DesktopIpcServer, main(), object@L74, WindowFocusListener
 
-### Community 30 - "ReminderReceivers.kt"
-Cohesion: 0.17
-Nodes (3): ReminderAlarmReceiver, ReminderBootReceiver, MainActivity
+### Community 29 - "SyncTagRecord"
+Cohesion: 0.15
+Nodes (3): PullChangesPage, SyncNoteNotebookLink, SyncTagRecord
+
+### Community 30 - "SettingsHomeScreen"
+Cohesion: 0.19
+Nodes (3): AppearanceSettingsScreen(), SettingsHomeScreen(), SettingsNavRow()
 
 ### Community 32 - "DesktopMainScreen.kt"
-Cohesion: 0.09
-Nodes (22): DesktopSortMode, CREATED_DESC, TITLE_ASC, UPDATED_DESC, DesktopUiState, appendSnippet(), AuthDialog(), CreateOrEditNotebookDialog() (+14 more)
-
-### Community 41 - "NoteListScreen"
-Cohesion: 0.13
-Nodes (3): NoteActionsSheet(), NoteListScreen(), SheetActionRow()
-
-### Community 42 - "DesktopAppController"
-Cohesion: 0.10
-Nodes (4): DesktopAppController, main(), DesktopMainScreen(), SyncSummary
-
-### Community 44 - "NotesRepository"
-Cohesion: 0.10
-Nodes (3): NotesRepository, NotebookPickerSheet(), TrashScreen()
-
-### Community 55 - "DesktopSessionStore"
 Cohesion: 0.12
-Nodes (3): DesktopConfigState, DesktopSessionStore, SupabaseEndpointConfig
+Nodes (21): DesktopUiState, appendSnippet(), AuthDialog(), CreateOrEditNotebookDialog(), DesktopMainScreen(), DesktopNotebooksGridPane(), EditorPane(), EditReminderDialog() (+13 more)
 
-### Community 56 - "BackupManager.kt"
-Cohesion: 0.33
-Nodes (7): BackupManager, BackupNote, BackupNotebook, BackupNoteNotebook, BackupReminder, BackupTag, FolioBackupBundle
+### Community 45 - "FlowsE2ETest.kt"
+Cohesion: 0.05
+Nodes (3): ReminderTimeUtils, Milestone1SyncAndMigrationTest, ReminderPickerAndSyncTest
+
+### Community 55 - "SupabaseSession"
+Cohesion: 0.12
+Nodes (4): DesktopConfigState, DesktopSessionStore, SupabaseEndpointConfig, SupabaseSession
+
+### Community 56 - "HANDOFF.md — Folio Notes (Android-native UpNote Clone)"
+Cohesion: 0.22
+Nodes (8): 0. RULES FOR FUTURE WORK, 12. SUGGESTED SKILLS, 13. NEXT SESSION FOCUS, 1. PURPOSE, 2. STACK AND SETUP, 8. KNOWN BUGS AND LIMITS, 9. DECISIONS AND WHY, HANDOFF.md — Folio Notes (Android-native UpNote Clone)
+
+### Community 58 - "NoteFilterScope"
+Cohesion: 0.22
+Nodes (8): NoteFilterScope, AllNotes, Notebook, QuickAccess, Tag, ToDo, Uncategorized, Unsynced
 
 ### Community 60 - "NotesAppViewModel"
-Cohesion: 0.09
-Nodes (8): AuthScreen(), MainAppShell(), SearchScreen(), AppearanceSettingsScreen(), SettingsHomeScreen(), SettingsNavRow(), NotesAppViewModel, Factory
+Cohesion: 0.10
+Nodes (7): AuthScreen(), MainAppShell(), NoteListScreen(), SearchScreen(), TrashScreen(), NotesAppViewModel, 6. DATA FLOW
+
+### Community 61 - "PreferencesRepository"
+Cohesion: 0.15
+Nodes (3): PreferencesRepository, Keys, FlowsE2ETest
 
 ### Community 62 - "DesktopScope"
 Cohesion: 0.20
 Nodes (10): DesktopScope, AllNotes, Notebook, NotebooksGrid, QuickAccess, Reminders, Tag, Todos (+2 more)
 
-### Community 63 - "CompletedTodoStyle"
-Cohesion: 0.33
-Nodes (4): CompletedTodoStyle, DIMMED, NORMAL, STRIKETHROUGH
+### Community 65 - "DesktopAppController.kt"
+Cohesion: 0.14
+Nodes (5): DesktopChecklistItem, DesktopHeadingItem, DesktopMarkdownUtils, DesktopNotebookTreeNode, SyncSummary
 
-### Community 65 - "DesktopMarkdownUtils"
-Cohesion: 0.21
-Nodes (4): DesktopChecklistItem, DesktopHeadingItem, DesktopMarkdownUtils, DesktopNotebookTreeNode
+### Community 67 - "Theme.kt"
+Cohesion: 0.07
+Nodes (12): MarkdownVisualTransformation, NoteExtendedColors, NoteSpacing, noteTypography(), toComposeFontFamily(), DesktopExtendedColors, FolioDesktopTheme(), parseHexColor() (+4 more)
+
+### Community 68 - "NoteEditorScreen"
+Cohesion: 0.10
+Nodes (8): HeadingTocItem, NoteStats, MarkdownParser, ChecklistItem, InfoRow(), NoteEditorScreen(), MarkdownParserTest, 4. FEATURES AND STATUS
 
 ### Community 70 - "FontFamilyChoice"
 Cohesion: 0.22
 Nodes (5): FontFamilyChoice, MONO, SANS, SERIF, EditorSettingsScreen()
 
-### Community 74 - "PushStatus"
+### Community 71 - "CinnamonNotificationDispatcher"
+Cohesion: 0.32
+Nodes (3): CinnamonNotificationDispatcher, DesktopNotificationPayload, NotificationDispatcher
+
+### Community 73 - "CompletedTodoStyle"
+Cohesion: 0.33
+Nodes (4): CompletedTodoStyle, DIMMED, NORMAL, STRIKETHROUGH
+
+### Community 74 - "ThemeMode"
+Cohesion: 0.33
+Nodes (4): ThemeMode, DARK, LIGHT, SYSTEM
+
+### Community 76 - "DesktopSortMode"
+Cohesion: 0.50
+Nodes (4): DesktopSortMode, CREATED_DESC, TITLE_ASC, UPDATED_DESC
+
+### Community 80 - "PushStatus"
 Cohesion: 0.40
 Nodes (5): PushStatus, ALREADY_APPLIED, APPLIED, CONFLICT, MERGED_CANONICAL
 
 ## Knowledge Gaps
 - **76 isolated node(s):** `AllNotes`, `QuickAccess`, `Todos`, `Unsynced`, `Reminders` (+71 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 278 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **44 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 284 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **42 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `NotesRepository` connect `NotesRepository` to `NotesDao`, `SettingsScreens.kt`, `NotebookEntity`, `AndroidSyncCoordinator.kt`, `NotesAppViewModel.kt`, `RoomSyncStore`, `FlowsE2ETest`, `MarkdownParser`, `PushResult`, `3. FILE MAP`, `SyncEngine`, `NoteEditorScreen.kt`, `NoteListScreen`, `AndroidSyncCoordinator`, `Milestone1SyncAndMigrationTest.kt`, `NoteEntity`, `BackupManager.kt`, `.reindexDerivedRelations`, `.createNote`, `NotesAppViewModel`, `PreferencesRepository`, `.runSync`, `FlowsE2ETest.kt`?**
-  _High betweenness centrality (0.152) - this node is a cross-community bridge._
+- **Why does `NotesRepository` connect `NotesRepository` to `NotesDao`, `SettingsScreens.kt`, `NotebookEntity`, `DesktopAppController.kt`, `NotesAppViewModel.kt`, `NoteListScreen.kt`, `NotesRepository.kt`, `3. FILE MAP`, `InMemorySyncServer`, `TagEntity`, `SyncEngine`, `SettingsHomeScreen`, `NoteNotebookCrossRef`, `NoteEditorScreen.kt`, `ReminderEntity`, `AndroidSyncCoordinator`, `RoomSyncStore`, `FlowsE2ETest.kt`, `NoteEntity`, `NotesAppViewModel`, `PreferencesRepository`, `.runSync`, `Theme.kt`, `NoteEditorScreen`?**
+  _High betweenness centrality (0.109) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `DesktopSqliteStore` (e.g. with `11. CHANGELOG` and `4. FEATURES AND STATUS`) actually correct?**
   _`DesktopSqliteStore` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `AllNotes`, `QuickAccess`, `Todos` to the rest of the system?**
   _76 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `NotesDao` be split into smaller, more focused modules?**
-  _Cohesion score 0.07692307692307693 - nodes in this community are weakly interconnected._
-- **Why does `DesktopAppController` connect `DesktopAppController` to `.scheduleDebouncedSync`, `SupabaseHttpSyncBackend`, `SyncNoteRecord`, `RoomSyncStore`, `SyncNotebookRecord`, `3. FILE MAP`, `SyncEngine`, `DesktopMainScreen.kt`, `SupabaseRealtimeListener`, `SyncReminderRecord`, `DesktopSessionStore`?**
-  _High betweenness centrality (0.095) - this node is a cross-community bridge._
+  _Cohesion score 0.08970099667774087 - nodes in this community are weakly interconnected._
+- **Why does `DesktopSqliteStore` connect `DesktopSqliteStore` to `DesktopSqliteStore`, `DesktopAppController.kt`, `SyncStore`, `InMemorySyncStore`, `SyncNotebookRecord`, `10. REGRESSION CHECKLIST`, `CoverStoragePaths`, `SyncTagRecord`, `DesktopMainScreen.kt`, `DesktopSqliteStore`, `DesktopAppController`, `FlowsE2ETest.kt`, `DesktopReminderScheduler`, `DesktopAppController.kt`, `NoteEditorScreen`, `DesktopDaemon`, `DesktopSqliteStore.kt`?**
+  _High betweenness centrality (0.093) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `NotesAppViewModel` (e.g. with `4. FEATURES AND STATUS` and `5. SETTINGS AND DEFAULTS`) actually correct?**
   _`NotesAppViewModel` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **Should `SettingsScreens.kt` be split into smaller, more focused modules?**
-  _Cohesion score 0.06046511627906977 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.08754208754208755 - nodes in this community are weakly interconnected._

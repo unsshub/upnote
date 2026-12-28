@@ -8,6 +8,7 @@ import com.personal.notes.data.reminders.ReminderAlarmScheduler
 import com.personal.notes.data.repository.NotesRepository
 import com.personal.notes.data.sync.AndroidSyncCoordinator
 import com.personal.notes.data.sync.SyncWorker
+import com.personal.notes.sync.ServerClockSync
 import com.personal.notes.sync.SupabaseHttpSyncBackend
 import com.personal.notes.sync.SupabaseSession
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,17 @@ class NotesApplication : Application(), Configuration.Provider {
         super.onCreate()
         val database = NotesDatabase.getInstance(this)
         val prefs = PreferencesRepository(this)
+        ServerClockSync.onSkewChanged = { newSkew ->
+            appScope.launch {
+                prefs.setServerClockSkewMs(newSkew)
+                runCatching {
+                    ReminderAlarmScheduler.rescheduleAll(this@NotesApplication, repository.getActiveRemindersOnce())
+                }
+            }
+        }
+        appScope.launch {
+            ServerClockSync.setPersistedSkewMs(prefs.getServerClockSkewMs())
+        }
         var backendRef: SupabaseHttpSyncBackend? = null
         val sessionProvider: suspend () -> SupabaseSession? = {
             val current = prefs.getSupabaseSession()

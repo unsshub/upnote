@@ -1,0 +1,482 @@
+{
+  "app/build.gradle.kts": {
+    "mtime": 1798402037.0779636,
+    "seen": 1798460592.9683602,
+    "ast_hash": "639f73135dd860558765e74c6188bc7a",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/MainActivity.kt": {
+    "mtime": 1798402037.0779636,
+    "seen": 1798460592.9683633,
+    "ast_hash": "bf380ee96e15df326f7ced3eeae8534e",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/NotesApplication.kt": {
+    "mtime": 1798465922.2356408,
+    "seen": 1798465972.6672432,
+    "ast_hash": "e8069610bd935f35e662d2c414843957",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/db/NotesDatabase.kt": {
+    "mtime": 1798402037.0779636,
+    "seen": 1798460592.968367,
+    "ast_hash": "d826062786b7a83ad162f8dc9f5002e9",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/model/Models.kt": {
+    "mtime": 1798402037.0779636,
+    "seen": 1798460592.9683683,
+    "ast_hash": "dfe5be65a2e452b1014884f2cb837b65",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/parser/MarkdownParser.kt": {
+    "mtime": 1798402037.0779636,
+    "seen": 1798460592.9683695,
+    "ast_hash": "5e1bd200dcd5123d238c28619854b8f7",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/prefs/PreferencesRepository.kt": {
+    "mtime": 1798465922.190641,
+    "seen": 1798465972.6674852,
+    "ast_hash": "18dc5a456b69a04e96293dde2043f231",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/repository/NotesRepository.kt": {
+    "mtime": 1798463540.4683626,
+    "seen": 1798463571.0827725,
+    "ast_hash": "a2d4505e4669b7cff073e424317ed270",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/sync/SyncWorker.kt": {
+    "mtime": 1798402037.0789635,
+    "seen": 1798460592.9683776,
+    "ast_hash": "f4bdb15966101dbf723a0889ca5d44f6",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/components/MarkdownVisualTransformation.kt": {
+    "mtime": 1798308075.8978848,
+    "seen": 1798308495.6967304,
+    "ast_hash": "d7807e7551db8d03f20e5d079e0fb679",
+    "semantic_hash": "d7807e7551db8d03f20e5d079e0fb679"
+  },
+  "app/src/main/java/com/personal/notes/ui/components/Primitives.kt": {
+    "mtime": 1798402037.0789635,
+    "seen": 1798460592.9684575,
+    "ast_hash": "870398462cc9578dc89cb8ddb2528c82",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/AuthScreen.kt": {
+    "mtime": 1798402037.0799637,
+    "seen": 1798460592.9684584,
+    "ast_hash": "a66b114306feb4ace822e9f275c93e9c",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/DrawerContent.kt": {
+    "mtime": 1798402037.0799637,
+    "seen": 1798460592.9684598,
+    "ast_hash": "f818408a169017457614e44d7d38eb25",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/MainAppShell.kt": {
+    "mtime": 1798309577.3051906,
+    "seen": 1798309605.7120311,
+    "ast_hash": "1c4e27d059da4dc775a64435fd703bbf",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/NoteEditorScreen.kt": {
+    "mtime": 1798465922.2936404,
+    "seen": 1798465972.6682258,
+    "ast_hash": "c6f09b3a452253397b8f76090e969784",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/NoteListScreen.kt": {
+    "mtime": 1798308100.3277624,
+    "seen": 1798308495.6967368,
+    "ast_hash": "28ab1e288c437c68555bd28edccd8327",
+    "semantic_hash": "28ab1e288c437c68555bd28edccd8327"
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/NotebookAndTagDialogs.kt": {
+    "mtime": 1798309577.3171904,
+    "seen": 1798309605.7120354,
+    "ast_hash": "d23669fb365f86d845574b525bc81f46",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/SearchScreen.kt": {
+    "mtime": 1798305451.1942167,
+    "seen": 1798308495.6967387,
+    "ast_hash": "1969a5685dcf9a57be3619a3024a7e55",
+    "semantic_hash": "1969a5685dcf9a57be3619a3024a7e55"
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/SettingsScreens.kt": {
+    "mtime": 1798402037.0799637,
+    "seen": 1798460592.9687703,
+    "ast_hash": "ab9ee0791bc88176b271c26f9e576016",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/TrashScreen.kt": {
+    "mtime": 1798305630.81736,
+    "seen": 1798308495.696741,
+    "ast_hash": "847eb907847e905760603fc67d7a70b5",
+    "semantic_hash": "847eb907847e905760603fc67d7a70b5"
+  },
+  "app/src/main/java/com/personal/notes/ui/state/NotesAppViewModel.kt": {
+    "mtime": 1798402037.0799637,
+    "seen": 1798460592.9688308,
+    "ast_hash": "8ac5207802c9b7a8a2b36707c5e8412f",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/theme/Theme.kt": {
+    "mtime": 1798305303.8199162,
+    "seen": 1798308495.6967432,
+    "ast_hash": "9a7fb2a8fc8cae321000a83da5e2331b",
+    "semantic_hash": "9a7fb2a8fc8cae321000a83da5e2331b"
+  },
+  "app/src/test/java/com/personal/notes/FlowsE2ETest.kt": {
+    "mtime": 1798402037.0809636,
+    "seen": 1798460592.9688911,
+    "ast_hash": "f81b569b3ad2738a5b9df486f46a842f",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/com/personal/notes/MarkdownParserTest.kt": {
+    "mtime": 1798308100.3617623,
+    "seen": 1798308495.6967454,
+    "ast_hash": "b1854fa492231214f896b7c9b593e571",
+    "semantic_hash": "b1854fa492231214f896b7c9b593e571"
+  },
+  "build.gradle.kts": {
+    "mtime": 1798402037.0809636,
+    "seen": 1798460592.9689445,
+    "ast_hash": "e0d5994f7ac2934ef30e76d1608ee902",
+    "semantic_hash": ""
+  },
+  "gradlew": {
+    "mtime": 1798305494.63801,
+    "seen": 1798308495.6967478,
+    "ast_hash": "1b55ea5b0e5fc1eb95371fb67272795f",
+    "semantic_hash": "1b55ea5b0e5fc1eb95371fb67272795f"
+  },
+  "replica/design/ThemeTokens.kt": {
+    "mtime": 1798305035.598177,
+    "seen": 1798308495.6967487,
+    "ast_hash": "9ca6a24a44d68386c9aec49bda6daa31",
+    "semantic_hash": "9ca6a24a44d68386c9aec49bda6daa31"
+  },
+  "replica/design/tokens.css": {
+    "mtime": 1798305035.591177,
+    "seen": 1798308495.69675,
+    "ast_hash": "3545dc413301ff71576ea28d688757cb",
+    "semantic_hash": "3545dc413301ff71576ea28d688757cb"
+  },
+  "replica/schema.sql": {
+    "mtime": 1798304925.1076896,
+    "seen": 1798308495.696751,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "settings.gradle.kts": {
+    "mtime": 1798402037.1119635,
+    "seen": 1798460592.9690588,
+    "ast_hash": "9fb2de1310691974b2030a9889de0e70",
+    "semantic_hash": ""
+  },
+  "AGENTS.md": {
+    "mtime": 1798309976.3673522,
+    "seen": 1798388996.1305776,
+    "ast_hash": "7afa319690bff4cf275c1de679a4b1d0",
+    "semantic_hash": ""
+  },
+  "replica/architecture.md": {
+    "mtime": 1798304925.1156898,
+    "seen": 1798308495.6967542,
+    "ast_hash": "d07862d221a3e945677a92c804cd5054",
+    "semantic_hash": "d07862d221a3e945677a92c804cd5054"
+  },
+  "replica/bugs.md": {
+    "mtime": 1798307852.9260044,
+    "seen": 1798308495.6967552,
+    "ast_hash": "93113032b8c4c84e2970f5d2506c62c6",
+    "semantic_hash": "93113032b8c4c84e2970f5d2506c62c6"
+  },
+  "replica/build-log.md": {
+    "mtime": 1798308121.7526553,
+    "seen": 1798308495.6967561,
+    "ast_hash": "1b3cb897664a4dbb21e2e657c147765a",
+    "semantic_hash": "1b3cb897664a4dbb21e2e657c147765a"
+  },
+  "replica/design/components.md": {
+    "mtime": 1798305035.605177,
+    "seen": 1798308495.6967573,
+    "ast_hash": "7bd5876af1c73e544ab465949ea862ea",
+    "semantic_hash": "7bd5876af1c73e544ab465949ea862ea"
+  },
+  "replica/parity.md": {
+    "mtime": 1798308126.9106295,
+    "seen": 1798308495.696758,
+    "ast_hash": "daf26b39e0a521b2328d7c97d18a4a8c",
+    "semantic_hash": "daf26b39e0a521b2328d7c97d18a4a8c"
+  },
+  "replica/recon.md": {
+    "mtime": 1798304637.1399984,
+    "seen": 1798308495.696759,
+    "ast_hash": "ca8fce3d47160d1b191bedb4dc00431f",
+    "semantic_hash": "ca8fce3d47160d1b191bedb4dc00431f"
+  },
+  "replica/test-plan.md": {
+    "mtime": 1798307852.9140046,
+    "seen": 1798308495.6967602,
+    "ast_hash": "ccb17b0d7f237ad4123186ba34511190",
+    "semantic_hash": "ccb17b0d7f237ad4123186ba34511190"
+  },
+  "app/src/main/java/com/personal/notes/ui/components/NotebookThumbnail.kt": {
+    "mtime": 1798402037.0789635,
+    "seen": 1798460592.968456,
+    "ast_hash": "d28ee6955fab38ab1b7443ca87354c48",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/ui/screens/NotebooksGridScreen.kt": {
+    "mtime": 1798309528.7684112,
+    "seen": 1798309605.7120364,
+    "ast_hash": "b4e021aa38c96c236eb508a8ffda9727",
+    "semantic_hash": ""
+  },
+  "Done button.jpg": {
+    "mtime": 1798309317.257,
+    "seen": 1798309605.7120671,
+    "ast_hash": "2160cd90261cb03188062ffd1f92b4e4",
+    "semantic_hash": ""
+  },
+  "notebook thumbnil side bar.jpg": {
+    "mtime": 1798309317.239,
+    "seen": 1798309605.712068,
+    "ast_hash": "d59f53cf026b9aaafe01f98f043f3633",
+    "semantic_hash": ""
+  },
+  "notebook thumbnil.jpg": {
+    "mtime": 1798309317.22,
+    "seen": 1798309605.7120693,
+    "ast_hash": "0c5c7c867790c1e80481c52083814c35",
+    "semantic_hash": ""
+  },
+  "HANDOFF.md": {
+    "mtime": 1798464702.5899613,
+    "seen": 1798465972.67019,
+    "ast_hash": "008efc7e8caa23d0ac461234f8eb50f7",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/backup/BackupManager.kt": {
+    "mtime": 1798402037.0779636,
+    "seen": 1798460592.9683661,
+    "ast_hash": "84074702cfad10207be3b828f0e78ad2",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/reminders/ReminderAlarmScheduler.kt": {
+    "mtime": 1798465922.2626407,
+    "seen": 1798465972.6674874,
+    "ast_hash": "b04c86eaa395fff133ec0c2b6598c833",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/reminders/ReminderReceivers.kt": {
+    "mtime": 1798402037.0789635,
+    "seen": 1798460592.9683733,
+    "ast_hash": "9d6ba4861c0b88c22a2c4d777ab5490e",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/sync/RoomSyncStore.kt": {
+    "mtime": 1798402037.0789635,
+    "seen": 1798460592.9683766,
+    "ast_hash": "b5db0b061260e8b69f23df93e2d2a264",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/com/personal/notes/Milestone1SyncAndMigrationTest.kt": {
+    "mtime": 1798402037.0809636,
+    "seen": 1798460592.9689434,
+    "ast_hash": "3174a376ff5776eb0e62194f1980b0a1",
+    "semantic_hash": ""
+  },
+  "shared/build.gradle.kts": {
+    "mtime": 1798402037.1119635,
+    "seen": 1798460592.9690604,
+    "ast_hash": "49dece8e06fdef5011ae0f7edf0e8092",
+    "semantic_hash": ""
+  },
+  "shared/src/main/kotlin/com/personal/notes/sync/InMemorySyncServer.kt": {
+    "mtime": 1798402037.1129634,
+    "seen": 1798460592.9690633,
+    "ast_hash": "6e2ac9e230185e938f5de1aec1935ae8",
+    "semantic_hash": ""
+  },
+  "shared/src/main/kotlin/com/personal/notes/sync/SupabaseHttpSyncBackend.kt": {
+    "mtime": 1798465891.8498254,
+    "seen": 1798465972.6699383,
+    "ast_hash": "74c2335096fed1517f555061160a32e5",
+    "semantic_hash": ""
+  },
+  "shared/src/main/kotlin/com/personal/notes/sync/SyncEngine.kt": {
+    "mtime": 1798402037.1129634,
+    "seen": 1798460592.9690664,
+    "ast_hash": "d375302bc111f9ca09354013fb272d08",
+    "semantic_hash": ""
+  },
+  "shared/src/main/kotlin/com/personal/notes/sync/SyncModels.kt": {
+    "mtime": 1798402037.1129634,
+    "seen": 1798460592.9690678,
+    "ast_hash": "fac55082886d114891a186997e363ea2",
+    "semantic_hash": ""
+  },
+  "shared/src/main/kotlin/com/personal/notes/sync/SyncStore.kt": {
+    "mtime": 1798402037.1129634,
+    "seen": 1798460592.9690688,
+    "ast_hash": "4272c40289061c25061e88754d623008",
+    "semantic_hash": ""
+  },
+  "shared/src/test/kotlin/com/personal/notes/sync/SyncEngineTest.kt": {
+    "mtime": 1798465936.6305542,
+    "seen": 1798465972.6701622,
+    "ast_hash": "146115959424ccc45d9ef6d802e8e3b4",
+    "semantic_hash": ""
+  },
+  "desktop/build.gradle.kts": {
+    "mtime": 1798460485.1357737,
+    "seen": 1798460592.968946,
+    "ast_hash": "ec1cfb669bf9b6cc047bd770d1e15ceb",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/DesktopAppController.kt": {
+    "mtime": 1798460376.6700354,
+    "seen": 1798460592.9689472,
+    "ast_hash": "f6f4a9b3fca41c76772b7112ad95e81a",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/Main.kt": {
+    "mtime": 1798460376.7280352,
+    "seen": 1798460592.9689484,
+    "ast_hash": "4e72f93123fe5b9b676a15591e6f90dc",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/data/DesktopMarkdownUtils.kt": {
+    "mtime": 1798402037.0819635,
+    "seen": 1798460592.9689546,
+    "ast_hash": "f1c544ed7c2c1f1051e99daf419f423e",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/data/DesktopSessionStore.kt": {
+    "mtime": 1798402037.0819635,
+    "seen": 1798460592.968956,
+    "ast_hash": "3ea9f84cb73a66e74019473eeb59a005",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/data/DesktopSqliteStore.kt": {
+    "mtime": 1798460282.0343618,
+    "seen": 1798460592.9689574,
+    "ast_hash": "144495f86b78859a75bf3b74809d8d5d",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/ui/DesktopMainScreen.kt": {
+    "mtime": 1798465922.35664,
+    "seen": 1798465972.6694393,
+    "ast_hash": "9bea64cb66810ba215f3ec39cb926421",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/ui/DesktopTheme.kt": {
+    "mtime": 1798402037.0829637,
+    "seen": 1798460592.9689605,
+    "ast_hash": "e0f879869aa0164a5a307a748f208e90",
+    "semantic_hash": ""
+  },
+  "desktop/src/test/kotlin/com/personal/notes/desktop/DesktopSyncAndDbTest.kt": {
+    "mtime": 1798402037.0829637,
+    "seen": 1798460592.968963,
+    "ast_hash": "2b0b73e784bc1fea5d4cfb72497b82bf",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/ui/DesktopNotebookThumbnail.kt": {
+    "mtime": 1798402037.0829637,
+    "seen": 1798460592.9689596,
+    "ast_hash": "4acfdaabb9d515e0ae4be01fd58f2081",
+    "semantic_hash": ""
+  },
+  "shared/src/main/kotlin/com/personal/notes/sync/CoverThumbnailSpec.kt": {
+    "mtime": 1798402037.1129634,
+    "seen": 1798460592.9690619,
+    "ast_hash": "d1ef9afc2396adef16f3e9aae5b6fa52",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/sync/AndroidSyncCoordinator.kt": {
+    "mtime": 1798402037.0789635,
+    "seen": 1798460592.9683754,
+    "ast_hash": "84e8001b0b2e70c7061574fd1dc8ea66",
+    "semantic_hash": ""
+  },
+  "shared/src/main/kotlin/com/personal/notes/sync/SupabaseRealtimeListener.kt": {
+    "mtime": 1798402037.1129634,
+    "seen": 1798460592.9690654,
+    "ast_hash": "f8f0312744a86330536a144b60b7e693",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/daemon/DesktopDaemon.kt": {
+    "mtime": 1798460317.6622257,
+    "seen": 1798460592.9689498,
+    "ast_hash": "892b2dfc88e100e5c00ec6432fc406ce",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/daemon/DesktopIpcBridge.kt": {
+    "mtime": 1798460317.588226,
+    "seen": 1798460592.968951,
+    "ast_hash": "a9cc5f8627ce8379bf3df27dafd1f565",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/daemon/DesktopReminderScheduler.kt": {
+    "mtime": 1798465922.33364,
+    "seen": 1798465972.669199,
+    "ast_hash": "1f4520c54c067fb7a62d1689a0e096f7",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/kotlin/com/personal/notes/desktop/daemon/LinuxNotificationSender.kt": {
+    "mtime": 1798460317.5712261,
+    "seen": 1798460592.9689534,
+    "ast_hash": "8e3ae61f30f31d022a268fed43a23992",
+    "semantic_hash": ""
+  },
+  "desktop/src/test/kotlin/com/personal/notes/desktop/DesktopReminderDaemonTest.kt": {
+    "mtime": 1798460455.5548356,
+    "seen": 1798460592.9689612,
+    "ast_hash": "add44095d50e4cff40518633de9bdbbc",
+    "semantic_hash": ""
+  },
+  "desktop/src/main/resources/folio-notes-icon.png": {
+    "mtime": 1798402037.0829637,
+    "seen": 1798460592.9693265,
+    "ast_hash": "8f462cd655af5db0aed6f7f8990fa594",
+    "semantic_hash": ""
+  },
+  "folio-notes-icon.svg": {
+    "mtime": 1798402037.0829637,
+    "seen": 1798460592.9693284,
+    "ast_hash": "ff88837deb17b9e992fc72cd9cb51d25",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/personal/notes/data/reminders/ReminderTimeUtils.kt": {
+    "mtime": 1798463468.3608658,
+    "seen": 1798463571.0827706,
+    "ast_hash": "858b389dab45fa24e9d144143b7874f8",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/com/personal/notes/ReminderPickerAndSyncTest.kt": {
+    "mtime": 1798463540.4923625,
+    "seen": 1798463571.0839603,
+    "ast_hash": "d7c02e2f1733ed58d96b7d8dded60af8",
+    "semantic_hash": ""
+  },
+  "shared/src/main/kotlin/com/personal/notes/sync/ReminderScheduleParser.kt": {
+    "mtime": 1798465891.8758254,
+    "seen": 1798465972.669935,
+    "ast_hash": "72d68ffc24e492078ddb0d64574befa7",
+    "semantic_hash": ""
+  },
+  "shared/src/main/kotlin/com/personal/notes/sync/ServerClockSync.kt": {
+    "mtime": 1798465891.8268256,
+    "seen": 1798465972.669937,
+    "ast_hash": "7c7b95a57689771255e4c205750c3257",
+    "semantic_hash": ""
+  }
+}

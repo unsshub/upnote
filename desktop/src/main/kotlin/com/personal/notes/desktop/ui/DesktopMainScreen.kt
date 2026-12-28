@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tag
@@ -101,6 +102,9 @@ import com.personal.notes.desktop.DesktopScope
 import com.personal.notes.desktop.DesktopUiState
 import com.personal.notes.desktop.data.DesktopMarkdownUtils
 import com.personal.notes.sync.NotebookCoverDefaults
+import com.personal.notes.sync.ReminderScheduleParseResult
+import com.personal.notes.sync.ReminderScheduleParser
+import com.personal.notes.sync.ServerClockSync
 import com.personal.notes.sync.SyncNoteRecord
 import com.personal.notes.sync.SyncNotebookRecord
 import com.personal.notes.sync.SyncReminderRecord
@@ -114,7 +118,7 @@ private val timeFormatter = DateTimeFormatter.ofPattern("MMM d, HH:mm")
 private val inputDateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
 private fun formatEpoch(epochMs: Long): String =
-    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(timeFormatter)
+    Instant.ofEpochMilli(ServerClockSync.trueUtcToDeviceRtcMs(epochMs)).atZone(ZoneId.systemDefault()).format(timeFormatter)
 
 @Composable
 fun DesktopMainScreen(controller: DesktopAppController) {
@@ -122,6 +126,7 @@ fun DesktopMainScreen(controller: DesktopAppController) {
     var showAuthDialog by remember { mutableStateOf(false) }
     var showNotebookDialog by remember { mutableStateOf(false) }
     var editingNotebook by remember { mutableStateOf<SyncNotebookRecord?>(null) }
+    var editingReminder by remember { mutableStateOf<SyncReminderRecord?>(null) }
     var showRightInfoPanel by remember { mutableStateOf(false) }
     var showRightRemindersPanel by remember { mutableStateOf(false) }
 
@@ -184,6 +189,8 @@ fun DesktopMainScreen(controller: DesktopAppController) {
                             onCreateNote = controller::createNewNote,
                             onSelectNote = controller::selectNote,
                             onToggleReminder = controller::toggleReminderCompleted,
+                            onEditReminder = { editingReminder = it },
+                            onSnoozeReminder = controller::snoozeReminder,
                             onDeleteReminder = controller::deleteReminder,
                             onAddStandaloneReminder = { title, triggerMs ->
                                 controller.addReminder(null, title, triggerMs)
@@ -213,6 +220,8 @@ fun DesktopMainScreen(controller: DesktopAppController) {
                             onRestore = controller::restoreNote,
                             onDeleteForever = controller::deleteNotePermanently,
                             onAddReminder = controller::addReminder,
+                            onEditReminder = { editingReminder = it },
+                            onSnoozeReminder = controller::snoozeReminder,
                             onToggleReminder = controller::toggleReminderCompleted,
                             onDeleteReminder = controller::deleteReminder,
                             onOpenNote = controller::selectNote,
@@ -255,6 +264,17 @@ fun DesktopMainScreen(controller: DesktopAppController) {
                     controller.createOrUpdateNotebook(id, name, parentId, color, coverPath)
                     showNotebookDialog = false
                     editingNotebook = null
+                },
+            )
+        }
+
+        editingReminder?.let { rem ->
+            EditReminderDialog(
+                reminder = rem,
+                onDismiss = { editingReminder = null },
+                onSave = { title, triggerMs ->
+                    controller.updateReminder(rem.id, title, triggerMs)
+                    editingReminder = null
                 },
             )
         }
@@ -523,6 +543,8 @@ private fun MiddleListPane(
     onCreateNote: () -> Unit,
     onSelectNote: (String) -> Unit,
     onToggleReminder: (String, Boolean) -> Unit,
+    onEditReminder: (SyncReminderRecord) -> Unit,
+    onSnoozeReminder: (String, Long) -> Unit,
     onDeleteReminder: (String) -> Unit,
     onAddStandaloneReminder: (String, Long) -> Unit,
 ) {
@@ -569,6 +591,8 @@ private fun MiddleListPane(
             RemindersScopeList(
                 reminders = state.reminders,
                 onToggleReminder = onToggleReminder,
+                onEditReminder = onEditReminder,
+                onSnoozeReminder = onSnoozeReminder,
                 onDeleteReminder = onDeleteReminder,
                 onAddReminder = onAddStandaloneReminder,
                 onOpenNote = onSelectNote,
@@ -704,6 +728,8 @@ private fun NoteListCard(
 private fun RemindersScopeList(
     reminders: List<SyncReminderRecord>,
     onToggleReminder: (String, Boolean) -> Unit,
+    onEditReminder: (SyncReminderRecord) -> Unit,
+    onSnoozeReminder: (String, Long) -> Unit,
     onDeleteReminder: (String) -> Unit,
     onAddReminder: (String, Long) -> Unit,
     onOpenNote: (String) -> Unit,
@@ -744,6 +770,8 @@ private fun RemindersScopeList(
                 ReminderRow(
                     reminder = rem,
                     onToggle = { onToggleReminder(rem.id, !rem.isCompleted) },
+                    onEdit = { onEditReminder(rem) },
+                    onSnooze = { untilMs -> onSnoozeReminder(rem.id, untilMs) },
                     onDelete = { onDeleteReminder(rem.id) },
                     onOpenNote = rem.noteId?.let { nid -> { onOpenNote(nid) } },
                 )
@@ -768,6 +796,8 @@ private fun EditorPane(
     onRestore: (String) -> Unit,
     onDeleteForever: (String) -> Unit,
     onAddReminder: (String?, String, Long) -> Unit,
+    onEditReminder: (SyncReminderRecord) -> Unit,
+    onSnoozeReminder: (String, Long) -> Unit,
     onToggleReminder: (String, Boolean) -> Unit,
     onDeleteReminder: (String) -> Unit,
     onOpenNote: (String) -> Unit,
@@ -1062,6 +1092,8 @@ private fun EditorPane(
                 noteTitle = titleText.ifBlank { "Note Reminder" },
                 reminders = state.selectedNoteReminders,
                 onAddReminder = onAddReminder,
+                onEditReminder = onEditReminder,
+                onSnoozeReminder = onSnoozeReminder,
                 onToggleReminder = onToggleReminder,
                 onDeleteReminder = onDeleteReminder,
             )
@@ -1148,16 +1180,14 @@ private fun NoteRemindersPanel(
     noteTitle: String,
     reminders: List<SyncReminderRecord>,
     onAddReminder: (String?, String, Long) -> Unit,
+    onEditReminder: (SyncReminderRecord) -> Unit,
+    onSnoozeReminder: (String, Long) -> Unit,
     onToggleReminder: (String, Boolean) -> Unit,
     onDeleteReminder: (String) -> Unit,
 ) {
     val ext = LocalDesktopColors.current
     var remTitle by remember(noteId) { mutableStateOf(noteTitle) }
-    var customDateTime by remember {
-        mutableStateOf(
-            LocalDateTime.now().plusHours(1).format(inputDateTimeFormatter)
-        )
-    }
+    var customDateTime by remember(noteId) { mutableStateOf(ReminderScheduleParser.defaultInputText()) }
     var parseError by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -1178,11 +1208,11 @@ private fun NoteRemindersPanel(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(
-                onClick = { onAddReminder(noteId, remTitle, System.currentTimeMillis() + 15 * 60_000L) },
+                onClick = { onAddReminder(noteId, remTitle, ServerClockSync.nowTrueUtcMs() + 15 * 60_000L) },
                 modifier = Modifier.weight(1f),
             ) { Text("+15m") }
             OutlinedButton(
-                onClick = { onAddReminder(noteId, remTitle, System.currentTimeMillis() + 60 * 60_000L) },
+                onClick = { onAddReminder(noteId, remTitle, ServerClockSync.nowTrueUtcMs() + 60 * 60_000L) },
                 modifier = Modifier.weight(1f),
             ) { Text("+1h") }
         }
@@ -1198,16 +1228,12 @@ private fun NoteRemindersPanel(
         }
         Button(
             onClick = {
-                val parsed = runCatching {
-                    LocalDateTime.parse(customDateTime.trim(), inputDateTimeFormatter)
-                        .atZone(ZoneId.systemDefault())
-                        .toInstant()
-                        .toEpochMilli()
-                }.getOrNull()
-                if (parsed == null) {
-                    parseError = "Use format YYYY-MM-DD HH:mm"
-                } else {
-                    onAddReminder(noteId, remTitle, parsed)
+                when (val res = ReminderScheduleParser.parseAndValidateFuture(customDateTime)) {
+                    is ReminderScheduleParseResult.Invalid -> parseError = res.message
+                    is ReminderScheduleParseResult.Valid -> {
+                        parseError = null
+                        onAddReminder(noteId, remTitle, res.epochMs)
+                    }
                 }
             },
             modifier = Modifier.fillMaxWidth(),
@@ -1220,6 +1246,8 @@ private fun NoteRemindersPanel(
                 ReminderRow(
                     reminder = rem,
                     onToggle = { onToggleReminder(rem.id, !rem.isCompleted) },
+                    onEdit = { onEditReminder(rem) },
+                    onSnooze = { untilMs -> onSnoozeReminder(rem.id, untilMs) },
                     onDelete = { onDeleteReminder(rem.id) },
                     onOpenNote = null,
                 )
@@ -1232,10 +1260,15 @@ private fun NoteRemindersPanel(
 private fun ReminderRow(
     reminder: SyncReminderRecord,
     onToggle: () -> Unit,
+    onEdit: () -> Unit,
+    onSnooze: (Long) -> Unit,
     onDelete: () -> Unit,
     onOpenNote: (() -> Unit)?,
 ) {
     val ext = LocalDesktopColors.current
+    var snoozeMenuOpen by remember { mutableStateOf(false) }
+    val effectiveTrigger = reminder.snoozedUntilEpochMs ?: reminder.triggerAtEpochMs
+
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -1259,16 +1292,106 @@ private fun ReminderRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = formatEpoch(reminder.triggerAtEpochMs),
+                    text = if (reminder.snoozedUntilEpochMs != null) {
+                        "Snoozed • ${formatEpoch(effectiveTrigger)}"
+                    } else {
+                        formatEpoch(effectiveTrigger)
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.textMuted,
                 )
+            }
+            Box {
+                IconButton(onClick = { snoozeMenuOpen = true }, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Rounded.Snooze, contentDescription = "Snooze reminder", modifier = Modifier.size(15.dp), tint = ext.textMuted)
+                }
+                DropdownMenu(expanded = snoozeMenuOpen, onDismissRequest = { snoozeMenuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Snooze +15 min") },
+                        onClick = {
+                            snoozeMenuOpen = false
+                            onSnooze(System.currentTimeMillis() + 15 * 60_000L)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Snooze +1 hour") },
+                        onClick = {
+                            snoozeMenuOpen = false
+                            onSnooze(System.currentTimeMillis() + 60 * 60_000L)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Tomorrow 9:00 AM") },
+                        onClick = {
+                            snoozeMenuOpen = false
+                            val tomorrow9 = LocalDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0)
+                                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            onSnooze(tomorrow9)
+                        },
+                    )
+                }
+            }
+            IconButton(onClick = onEdit, modifier = Modifier.size(24.dp)) {
+                Icon(Icons.Rounded.Edit, contentDescription = "Edit reminder", modifier = Modifier.size(14.dp), tint = ext.textMuted)
             }
             IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
                 Icon(Icons.Rounded.Delete, contentDescription = "Delete reminder", modifier = Modifier.size(15.dp), tint = ext.textMuted)
             }
         }
     }
+}
+
+@Composable
+private fun EditReminderDialog(
+    reminder: SyncReminderRecord,
+    onDismiss: () -> Unit,
+    onSave: (String, Long) -> Unit,
+) {
+    var title by remember(reminder.id) { mutableStateOf(reminder.title) }
+    var dateTimeText by remember(reminder.id) {
+        mutableStateOf(ReminderScheduleParser.formatForInput(reminder.snoozedUntilEpochMs ?: reminder.triggerAtEpochMs))
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Reminder") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Reminder title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = dateTimeText,
+                    onValueChange = { dateTimeText = it; error = null },
+                    label = { Text("YYYY-MM-DD HH:mm") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (error != null) {
+                    Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = title.isNotBlank(),
+                onClick = {
+                    when (val res = ReminderScheduleParser.parseAndValidateFuture(dateTimeText)) {
+                        is ReminderScheduleParseResult.Invalid -> error = res.message
+                        is ReminderScheduleParseResult.Valid -> onSave(title.trim(), res.epochMs)
+                    }
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

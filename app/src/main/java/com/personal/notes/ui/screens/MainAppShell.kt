@@ -19,6 +19,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.personal.notes.PendingNoteOpen
 import com.personal.notes.data.model.NotebookEntity
 import com.personal.notes.data.model.TagEntity
 import com.personal.notes.data.repository.NotesRepository
@@ -43,6 +44,8 @@ object Routes {
 fun MainAppShell(
     repository: NotesRepository,
     appViewModel: NotesAppViewModel,
+    pendingNoteOpen: PendingNoteOpen? = null,
+    onConsumePendingNoteOpen: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -54,6 +57,23 @@ fun MainAppShell(
         if (snackbarMsg != null) {
             snackbarHostState.showSnackbar(snackbarMsg!!)
             appViewModel.consumeSnackbar()
+        }
+    }
+
+    // Open target note directly when launched or resumed from a reminder notification tap.
+    // Keeps Routes.NOTES on the back stack so pressing Back returns to the note list.
+    LaunchedEffect(pendingNoteOpen?.requestSeq) {
+        val req = pendingNoteOpen ?: return@LaunchedEffect
+        val targetNote = repository.getNoteById(req.noteId)
+        onConsumePendingNoteOpen()
+        if (targetNote == null || targetNote.isDeleted) {
+            navController.popBackStack(Routes.NOTES, inclusive = false)
+            snackbarHostState.showSnackbar("This note was deleted.")
+        } else {
+            navController.navigate(Routes.editor(targetNote.id)) {
+                popUpTo(Routes.NOTES) { inclusive = false }
+                launchSingleTop = true
+            }
         }
     }
 
